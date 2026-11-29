@@ -42,7 +42,13 @@ Prepare the full-screen editor and bring the playback window to the foreground b
 
 Run playback in a new isolated copy with a unique filename for each replay. Preserve native paths, compound holes, styles and source depth. The drag rectangle, dimension badges, pointers and text clones are temporary preview objects and are removed before saving. Validate the final content and geometry against the prepared deck. Playback pauses when its window loses foreground focus and resumes when it returns; do not repeatedly force it above the user's other work. Describe the result as native object reconstruction playback. Report actual timing; PowerPoint controls redraw. Use `-Mode Visibility` for the previous fastest source-order visibility playback. File-only output remains available when requested or when desktop playback is unavailable.
 
-This new playback helper is Windows PowerPoint only. macOS PowerPoint retains editable file generation; do not claim live path playback there. Illustrator retains its platform bridge and native compound paths; when individual-path visibility is requested, set `redrawEvery: 1` in the JSX configuration with zero added delay, and disclose that redraw costs more than batch display.
+macOS PowerPoint uses the editable-file backend.
+
+## Native Illustrator playback
+
+Offer the same two named options for Illustrator. 快速描摹 uses the existing native batch drawing. 细节描摹 splits the full source-order path sequence among up to 12 pointers and extends an outline at each cursor tip; each pointer is capped at 3 cm/s on the current display. Pointers hide during transfers and disappear as their work ends. See [the Illustrator playback and resume workflow](references/illustrator-workflow.md).
+
+With an approved SVG, use `run_cell_su7.py --input-svg master.svg --application ai --output-root output --mode trace`. Pass `--max-cursor-cm-per-second` for a lower speed. When continuing an image job, use the Illustrator options recorded in `receive-state.json` to draw from the received SVG.
 
 ## Drawing routes and the four-platform matrix
 
@@ -50,7 +56,7 @@ Read [references/backends.md](references/backends.md) for platform commands and 
 Use [references/platform-contract.json](references/platform-contract.json) for shared defaults; `configure_runtime.py` writes the non-secret `runtime-profile.json`. Existing profiles do not override the fast PPT default.
 
 - **PowerPoint, Windows and macOS:** prepare with fast native OOXML (`run_cell_su7.py --application ppt`), then use the Windows drag playback helper by default where available. It writes all editable shapes in one saved PPTX transaction, preserving source order and compound holes. Use a saved `--input-pptx` with the backend when appending to an existing deck. Windows legacy COM is opt-in for simple, single-contour paths only; it must reject compound paths before drawing.
-- **Illustrator, Windows:** use the COM batch runtime through `run_cell_lct.ps1` or the cross-platform selector. Keep the already-open target document, source order and one session. Redraw once per batch of 20–50 atoms, rather than after every atom.
+- **Illustrator, Windows:** use the COM native runtime through `run_cell_lct.ps1` or the cross-platform selector. Keep the open target document and source stacking. 快速描摹 redraws each batch of 20–50 atoms. 细节描摹 redraws each paced frame.
 - **Illustrator, macOS:** use `run_illustrator.py` through the selector. AppleScript sends the same JSX runtime to the already-open Illustrator document; retain target document/layer, reconcile actual objects when resuming, save periodically, and export AI/PNG. This route is implemented with mocked bridge tests; do not claim Mac desktop validation until it has run on a Mac.
 
 **Compound paths stay compound.** Outer and inner contours form one native shape; an inner contour can be a hole, not a white object. Never split compound fills into individually filled shapes, including Illustrator error fallback. Nonzero compound winding is preserved in PPT. Even-odd fill needs normalization or explicit rejection before export. Existing caches built with split subpaths must be regenerated from the original SVG.

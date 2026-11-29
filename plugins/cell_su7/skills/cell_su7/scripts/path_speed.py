@@ -19,6 +19,16 @@ def trace_speed(value=None):
     return speed
 
 
+def illustrator_options(application, mode, speed):
+    if application != "ai" and (mode is not None or speed is not None):
+        raise ValueError("These drawing options require Illustrator")
+    if mode not in (None, "quick", "trace"):
+        raise ValueError("Illustrator mode must be quick or trace")
+    if speed is not None and mode != "trace":
+        raise ValueError("The cursor speed limit requires Illustrator Trace mode")
+    return trace_speed(speed) if mode == "trace" else None
+
+
 @dataclass(frozen=True)
 class DisplayScale:
     mm_per_point: float
@@ -48,25 +58,31 @@ def office_dpi_context(hwnd):
             set_context(previous)
 
 
-def display_scale(window, hwnd):
-    """Use PowerPoint's view scale and the selected Windows display's reported size."""
+def windows_display_metrics(hwnd):
+    """Return Windows display caps and the matching DPI-aware window rectangle."""
     import win32api
     import win32gui
 
     get_cap = ctypes.windll.gdi32.GetDeviceCaps
     get_cap.argtypes = [ctypes.c_void_p, ctypes.c_int]
-    try:
-        with office_dpi_context(hwnd):
+    with office_dpi_context(hwnd):
+        rectangle = win32gui.GetWindowRect(hwnd)
+        try:
             monitor = win32api.GetMonitorInfo(win32api.MonitorFromWindow(hwnd, 2))
             dc = win32gui.CreateDC("DISPLAY", monitor["Device"], None)
             try:
-                width_mm, height_mm, width_px, height_px, dpi_x, dpi_y = (
-                    get_cap(int(dc), index) for index in (4, 6, 8, 10, 88, 90)
-                )
+                caps = tuple(get_cap(int(dc), index) for index in (4, 6, 8, 10, 88, 90))
             finally:
                 win32gui.DeleteDC(dc)
-    except (OSError, win32gui.error):
-        width_mm = height_mm = width_px = height_px = dpi_x = dpi_y = 0
+        except (OSError, win32gui.error):
+            caps = (0,) * 6
+    return caps, rectangle
+
+
+def display_scale(window, hwnd):
+    """Use PowerPoint's view scale and the selected Windows display's reported size."""
+    caps, _ = windows_display_metrics(hwnd)
+    width_mm, height_mm, width_px, height_px, dpi_x, dpi_y = caps
     x_pixels_per_point = abs(window.PointsToScreenPixelsX(720) - window.PointsToScreenPixelsX(0)) / 720
     y_pixels_per_point = abs(window.PointsToScreenPixelsY(720) - window.PointsToScreenPixelsY(0)) / 720
     if min(width_mm, height_mm, width_px, height_px, x_pixels_per_point, y_pixels_per_point) > 0:

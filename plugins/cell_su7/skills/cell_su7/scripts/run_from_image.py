@@ -10,6 +10,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from path_speed import illustrator_options, trace_speed
+
 
 def run(*args: str):
     subprocess.run([sys.executable, *args], check=True)
@@ -25,7 +27,13 @@ def main() -> int:
     parser.add_argument("--slide-index", type=int, default=0)
     parser.add_argument("--estimated-credits", type=int, default=1)
     parser.add_argument("--approve-high-cost", action="store_true")
+    parser.add_argument('--mode', choices=['quick','trace'], help='Illustrator drawing mode')
+    parser.add_argument('--max-cursor-cm-per-second', type=trace_speed)
     args = parser.parse_args()
+    try:
+        speed = illustrator_options(args.application, args.mode, args.max_cursor_cm_per_second)
+    except ValueError as error:
+        parser.error(str(error))
     scripts = Path(__file__).resolve().parent
     allocator = scripts / "allocate_shibielujing_name.py"
     base_name = subprocess.check_output(
@@ -62,6 +70,10 @@ def main() -> int:
             command.extend(["--input-pptx", str(args.input_pptx.resolve())])
     elif args.input_pptx:
         raise ValueError("--input-pptx only applies to PowerPoint")
+    if args.mode is not None:
+        command.extend(["--mode", args.mode])
+        if speed is not None:
+            command.extend(["--max-cursor-cm-per-second", str(speed)])
     run(*command)
     print(json.dumps({"ok": True, "base_name": base_name, "master_svg": str(master_svg)}, ensure_ascii=False, separators=(",", ":")))
     return 0

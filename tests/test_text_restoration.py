@@ -12,6 +12,7 @@ from pptx import Presentation
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = ROOT / 'plugins/cell_su7/skills/cell_su7/scripts'
+sys.path.insert(0, str(SCRIPTS))
 spec = importlib.util.spec_from_file_location('entry', SCRIPTS / 'run_from_image.py')
 entry = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(entry)

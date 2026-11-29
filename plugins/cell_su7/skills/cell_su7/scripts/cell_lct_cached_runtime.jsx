@@ -386,20 +386,8 @@
     ];
   }
 
-  function drawBatch() {
-    var payload = readJson(config.batchJsonPath);
-    var targetDocument = findDocument(config.targetDocumentName);
-    var targetLayer = findTargetLayer(targetDocument);
-    var rootGroup = ensureRootGroup(targetDocument, targetLayer, config.rootGroupName);
-    var batchGroup = findNamedGroup(rootGroup, config.batchGroupName);
-    if (batchGroup === null) {
-      batchGroup = rootGroup.groupItems.add();
-      batchGroup.name = config.batchGroupName;
-      batchGroup.zOrder(ZOrderMethod.BRINGTOFRONT);
-    }
-
+  function targetPlacement(targetDocument, viewBox) {
     var artboard = targetDocument.artboards[targetDocument.artboards.getActiveArtboardIndex()].artboardRect;
-    var viewBox = payload.viewBox;
     var sourceWidth = viewBox[2];
     var sourceHeight = viewBox[3];
     var artboardWidth = artboard[2] - artboard[0];
@@ -412,6 +400,25 @@
     var destinationHeight = sourceHeight * scale;
     var margin = Math.min(28, artboardWidth * 0.025);
     var origin = placementOrigin(config.placement, artboard, destinationWidth, destinationHeight, margin);
+    return {artboard: artboard, scale: scale, origin: origin};
+  }
+
+  function drawBatch() {
+    var payload = readJson(config.batchJsonPath);
+    var targetDocument = findDocument(config.targetDocumentName);
+    var targetLayer = findTargetLayer(targetDocument);
+    var rootGroup = ensureRootGroup(targetDocument, targetLayer, config.rootGroupName);
+    var batchGroup = findNamedGroup(rootGroup, config.batchGroupName);
+    if (batchGroup === null) {
+      batchGroup = rootGroup.groupItems.add();
+      batchGroup.name = config.batchGroupName;
+      batchGroup.zOrder(ZOrderMethod.BRINGTOFRONT);
+    }
+
+    var viewBox = payload.viewBox;
+    var placement = targetPlacement(targetDocument, viewBox);
+    var scale = placement.scale;
+    var origin = placement.origin;
     var createdCount = 0;
     var skippedCount = 0;
 
@@ -512,6 +519,15 @@
       return "OK|normalized";
     }
     if (config.operation === "draw") return drawBatch();
+    if (config.operation === "trace") {
+      var runTrace = $.evalFile(new File(config.traceRuntimePath));
+      return runTrace(config, {
+        readJson: readJson, findTargetLayer: findTargetLayer,
+        ensureRootGroup: ensureRootGroup, findNamedGroup: findNamedGroup, findNamedArtwork: findNamedArtwork,
+        paintItemName: paintItemName, targetPlacement: targetPlacement, mapPoint: mapPoint,
+        rgbColor: rgbColor, createText: createText, createPaint: createPaint
+      });
+    }
     if (config.operation === "save") return saveAi();
     if (config.operation === "export") return exportPng();
     return "ERROR|Unsupported operation";

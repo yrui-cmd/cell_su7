@@ -92,6 +92,16 @@ python plugins/cell_su7/skills/cell_su7/scripts/run_from_image.py --input-image 
 
 两种方式都把路径按顺序分成 12 个连续段，光标并行推进，文字逐字出现。光标完成分工后自动消失，保存结果包含可编辑图形和文字。还可以用 `-WaitForStart` 确认画面后启动，或用 `-Windowed` 保留普通编辑器布局。详见 [演示流程](plugins/cell_su7/skills/cell_su7/references/powerpoint-workflow.md)。
 
+### Adobe Illustrator 描摹
+
+Illustrator 可选 **快速描摹** 或 **细节描摹**。快速描摹按批次写入原生对象。细节描摹由最多 12 个光标沿真实轮廓画线，每个光标默认最多移动 **3 厘米/秒**。文字和形状以原生可编辑对象保存到 AI。
+
+```bash
+python plugins/cell_su7/skills/cell_su7/scripts/run_cell_su7.py --input-svg master.svg --output-root output --application ai --mode trace
+```
+
+想更慢时可加 `--max-cursor-cm-per-second 2`。Windows Illustrator 2026 已实测。macOS 走同一套绘制脚本，桥接已通过模拟测试。 [Illustrator 演示流程](plugins/cell_su7/skills/cell_su7/references/illustrator-workflow.md)
+
 安装会同时安装必需依赖 **cell_no_ai**；插件包内包含两个独立 skill。已有 cell_no_ai 会自动核对官方主分支并同步更新，修改前备份 skill 文件，保留密钥和配置。手动安装时请同时复制两个 skill 目录。安装依赖不代表同意付费去水印，提交前仍必须查询实时余额并确认 1 额度费用。
 
 独立依赖源码：[cell_no_ai](https://github.com/yrui-cmd/cell_no_ai)。新版必须等待领取结果后交付，并在每次调用时说明两项功能；收到结果直接提供图片或链接。

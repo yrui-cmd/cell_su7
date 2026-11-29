@@ -5,6 +5,15 @@ Validate the API-returned SVG; preserve geometry, proportions and literal paint 
 Keep ordinary consecutive batches at 20–50 atoms. A whole job smaller than 20 may use one batch; only genuinely complex atoms may be singletons. Rebalance a short final batch and retry unchanged batches.
 Keep one Illustrator connection and the original target document throughout playback. Save periodically and at completion; export PNG once after all batches finish. Resume from the first incomplete batch without changing the target, placement or completed objects.
 
+## Choose a drawing mode
+
+- **快速描摹** (default) draws native objects in batches of 20–50 atoms.
+- **细节描摹** (`--mode trace` in Python, `-Mode Trace` in PowerShell) assigns up to 12 pointers to consecutive ranges of the entire source sequence. Each pointer appears on the native contour, draws to its tip, and hides during transfers. Finished shapes remain editable, including compound holes and live text.
+
+Use `--max-cursor-cm-per-second 2` in Python or `-MaxCursorCmPerSecond 2` in PowerShell to lower the default 3 cm/s ceiling. The limit uses the current artboard view and a conservative estimate from the reported Illustrator window or display dimensions. The log records the scale basis and peak speed. Windows Illustrator 2026 was validated on the desktop. macOS uses the shared renderer and has AppleScript bridge tests.
+
+细节描摹 saves AI and PNG after the temporary preview layer is cleared. The launcher reports a run-specific `cancel_file`; to stop, create that file and wait for Illustrator to clean up the preview. Completed native artwork remains in the open document. Resume with the same mode, input, document, layer and job or work directory. The runtime reconciles completed objects before continuing.
+
 ## Illustrator behavior
 
 - Draw into the document already open when playback begins.
@@ -12,7 +21,7 @@ Keep one Illustrator connection and the original target document throughout play
 - Preserve every existing object. Never delete, hide, replace, rename, move, or cover existing artwork.
 - Do not hide, preload, reveal, or replace a completed result.
 - Keep completed objects in place and resume from the first incomplete batch after interruption.
-- Default inter-object delay is `0`; change it only when the user explicitly requests a delay.
+- 快速描摹 uses a zero inter-object delay by default. 细节描摹 advances by distance and elapsed display time.
 
 
 ## Completion

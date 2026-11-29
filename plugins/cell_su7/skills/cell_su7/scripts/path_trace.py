@@ -75,7 +75,7 @@ def _shape_coordinates(shape, transform, grid_width, grid_height):
     return map_point
 
 
-def _cubic_samples(start, a, b, end):
+def cubic_samples(start, a, b, end):
     length = math.dist(start, a) + math.dist(a, b) + math.dist(b, end)
     count = max(2, min(48, math.ceil(length / 6)))
     for step in range(1, count):
@@ -99,13 +99,13 @@ def _read_contours(path, map_point):
         elif kind == "lnTo" and points and len(coordinates) == 1:
             points.extend(coordinates)
         elif kind == "cubicBezTo" and points and len(coordinates) == 3:
-            points.extend(_cubic_samples(points[-1], *coordinates))
+            points.extend(cubic_samples(points[-1], *coordinates))
         elif kind == "quadBezTo" and points and len(coordinates) == 2:
             start = points[-1]
             control, end = coordinates
             first = tuple(a + (b - a) * 2 / 3 for a, b in zip(start, control))
             second = tuple(a + (b - a) * 2 / 3 for a, b in zip(end, control))
-            points.extend(_cubic_samples(start, first, second, end))
+            points.extend(cubic_samples(start, first, second, end))
         elif kind == "close" and points:
             points.append(points[0])
         else:

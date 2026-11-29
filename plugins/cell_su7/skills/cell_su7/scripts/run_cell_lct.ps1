@@ -26,11 +26,16 @@ param(
     [int]$CheckpointSeconds = 30,
     [ValidateRange(1, 50)]
     [int]$InSessionRetryLimit = 12,
+    [ValidateSet('Quick','Trace')][string]$Mode = 'Quick',
+    [ValidateScript({ $_ -gt 0 -and $_ -le 3.0 })][double]$MaxCursorCmPerSecond = 3.0,
     [switch]$DryRun,
     [switch]$QuietExistingGroups
 )
 
 $ErrorActionPreference = 'Stop'
+if ($Mode -ne 'Trace' -and $PSBoundParameters.ContainsKey('MaxCursorCmPerSecond')) {
+    throw 'MaxCursorCmPerSecond requires Trace mode'
+}
 if ($MinBatchSize -gt $MaxBatchSize) { throw 'MinBatchSize must not exceed MaxBatchSize.' }
 
 $inputPath = (Resolve-Path -LiteralPath $InputSvg).Path
@@ -104,12 +109,12 @@ function Save-State([object]$value) {
 }
 
 function Assert-IllustratorAlreadyOpen {
-    $visible = Get-Process -ErrorAction SilentlyContinue | Where-Object {
-        $_.MainWindowHandle -ne 0 -and ($_.ProcessName -match 'Illustrator' -or $_.MainWindowTitle -match 'Illustrator')
-    } | Select-Object -First 1
+    $visible = Get-Process -Name Illustrator -ErrorAction SilentlyContinue |
+        Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1
     if ($null -eq $visible) {
-        throw 'AI_NOT_RUNNING|Open Illustrator and the target document yourself; this Skill never starts or controls the Illustrator window.'
+        throw 'AI_NOT_RUNNING|Open Illustrator and the target document before drawing.'
     }
+    return $visible
 }
 
 function ConvertTo-JsJson([object]$value) {
@@ -298,7 +303,7 @@ function Assert-CompleteArtwork([object]$illustrator, [string]$documentName) {
     }
 }
 
-Assert-IllustratorAlreadyOpen
+$illustratorWindow = Assert-IllustratorAlreadyOpen
 $illustrator = $null
 $batchPayloadPath = Join-Path $workPath 'current-batch.json'
 try {
@@ -318,74 +323,118 @@ try {
     $hasCheckpoint = Test-Path -LiteralPath $OutputAi
     $continued = $false
 
-    foreach ($batchState in $state.batches) {
-        $groupExists = $existingGroups -contains [string]$batchState.group_name
-        if ([bool]$batchState.completed -and $groupExists) {
-            $continued = $true
-            if (-not $QuietExistingGroups) {
-                Write-Output "SKIP|batch=$($batchState.index)|group=$($batchState.group_name)|reason=completed_group_is_immutable"
-            }
-            continue
+    if ($Mode -eq 'Trace') {
+        if (-not $TargetLayerName) { $TargetLayerName = [string]$illustrator.ActiveDocument.ActiveLayer.Name }
+        if (($state.target_document -and $state.target_document -ne $targetDocumentName) -or
+            ($state.target_layer -and $state.target_layer -ne $TargetLayerName)) {
+            throw 'Resume requires the same Illustrator document and layer'
         }
-        if ([bool]$batchState.completed -and -not $groupExists) {
-            $batchState.completed = $false
-            $batchState.completed_at = $null
-            $batchState.last_error = 'Recorded complete but the immutable batch group is missing.'
-            Save-State $state
-        }
-
-        $atoms = @()
-        foreach ($atomIndex in $batchState.atom_indices) {
-            $atoms += $cache.atoms[[int]$atomIndex]
-        }
-        $payload = [ordered]@{ viewBox = $cache.view_box; atoms = $atoms }
-        $utf8NoBom = New-Object Text.UTF8Encoding($false)
-        [IO.File]::WriteAllText($batchPayloadPath, (ConvertTo-JsJson $payload), $utf8NoBom)
-
+        $state | Add-Member -NotePropertyName target_document -NotePropertyValue $targetDocumentName -Force
+        $state | Add-Member -NotePropertyName target_layer -NotePropertyValue $TargetLayerName -Force
+        $state | Add-Member -NotePropertyName trace_in_progress -NotePropertyValue $true -Force
+        Save-State $state
+        $traceGeometryPath = Join-Path $workPath 'trace-geometry.json'
+        $tracePrep = Join-Path $PSScriptRoot 'prepare_illustrator_trace.py'
+        & py -3 -X utf8 $tracePrep --cache $cachePath --output $traceGeometryPath --window-handle $illustratorWindow.MainWindowHandle.ToInt64()
+        if ($LASTEXITCODE -ne 0) { throw 'Illustrator trace preparation failed' }
+        $stopPath = Join-Path $workPath ('trace-stop-' + [guid]::NewGuid().ToString('N') + '.flag')
         $configuration = [ordered]@{
-            operation = 'draw'
-            batchJsonPath = ($batchPayloadPath -replace '\\', '/')
+            operation = 'trace'
             targetDocumentName = $targetDocumentName
+            targetLayerName = $TargetLayerName
             rootGroupName = [string]$state.root_group_name
-            batchGroupName = [string]$batchState.group_name
+            cachePath = $cachePath
+            traceGeometryPath = $traceGeometryPath
+            tracePlacementPath = Join-Path $workPath 'trace-placement.json'
+            traceRuntimePath = Join-Path $PSScriptRoot 'cell_lct_trace.jsx'
+            cancelFile = $stopPath
+            maxCursorCmPerSecond = $MaxCursorCmPerSecond
             placement = $Placement
             maxWidthFraction = $MaxWidthFraction
             maxHeightFraction = $MaxHeightFraction
-            delayMs = $DelayMs
-            targetLayerName = $TargetLayerName
         }
-        $result = $null
-        for ($sessionAttempt = 1; $sessionAttempt -le $InSessionRetryLimit; $sessionAttempt++) {
-            $batchState.attempts = [int]$batchState.attempts + 1
+        Write-Output "ILLUSTRATOR_TRACE_READY|cancel_file=$stopPath"
+        $result = Invoke-CachedRuntime $illustrator $configuration
+        if (-not $result.StartsWith('OK|mode=trace|')) { throw $result }
+        $continued = [int](Read-ResultValue $result 'skipped') -gt 0
+        foreach ($batchState in $state.batches) {
+            $batchState.completed = $true
+            $batchState.completed_at = [DateTime]::UtcNow.ToString('o')
+            $batchState.last_error = $null
+        }
+        Save-State $state
+        Write-Output "ILLUSTRATOR_TRACE_COMPLETE|$result"
+    } else {
+        if ($state.trace_in_progress) { throw 'Resume the incomplete Illustrator tracing job with -Mode Trace' }
+        foreach ($batchState in $state.batches) {
+            $groupExists = $existingGroups -contains [string]$batchState.group_name
+            if ([bool]$batchState.completed -and $groupExists) {
+                $continued = $true
+                if (-not $QuietExistingGroups) {
+                    Write-Output "SKIP|batch=$($batchState.index)|group=$($batchState.group_name)|reason=completed_group_is_immutable"
+                }
+                continue
+            }
+            if ([bool]$batchState.completed -and -not $groupExists) {
+                $batchState.completed = $false
+                $batchState.completed_at = $null
+                $batchState.last_error = 'Recorded complete but the immutable batch group is missing.'
+                Save-State $state
+            }
+
+            $atoms = @()
+            foreach ($atomIndex in $batchState.atom_indices) {
+                $atoms += $cache.atoms[[int]$atomIndex]
+            }
+            $payload = [ordered]@{ viewBox = $cache.view_box; atoms = $atoms }
+            $utf8NoBom = New-Object Text.UTF8Encoding($false)
+            [IO.File]::WriteAllText($batchPayloadPath, (ConvertTo-JsJson $payload), $utf8NoBom)
+
+            $configuration = [ordered]@{
+                operation = 'draw'
+                batchJsonPath = ($batchPayloadPath -replace '\\', '/')
+                targetDocumentName = $targetDocumentName
+                rootGroupName = [string]$state.root_group_name
+                batchGroupName = [string]$batchState.group_name
+                placement = $Placement
+                maxWidthFraction = $MaxWidthFraction
+                maxHeightFraction = $MaxHeightFraction
+                delayMs = $DelayMs
+                targetLayerName = $TargetLayerName
+            }
+            $result = $null
+            for ($sessionAttempt = 1; $sessionAttempt -le $InSessionRetryLimit; $sessionAttempt++) {
+                $batchState.attempts = [int]$batchState.attempts + 1
+                $batchState.last_error = $null
+                Save-State $state
+                $result = Invoke-CachedRuntime $illustrator $configuration
+                if ($result.StartsWith('OK|')) { break }
+
+                $batchState.last_error = $result
+                Save-State $state
+                $unrecoverable = $result -match 'TARGET_DOCUMENT_MISSING|AI_DOCUMENT_REQUIRED|Unsupported operation'
+                if ($unrecoverable -or $sessionAttempt -ge $InSessionRetryLimit) { break }
+                Start-Sleep -Milliseconds 80
+            }
+            if (-not $result.StartsWith('OK|')) {
+                $completed = @($state.batches | Where-Object { $_.completed }).Count
+                Write-Output "RESUME_REQUIRED|failed_batch=$($batchState.index)|completed=$completed/$($state.batches.Count)|state=$statePath|existing_artwork_preserved=true"
+                exit 2
+            }
+
+            $batchState.completed = $true
+            $batchState.completed_at = [DateTime]::UtcNow.ToString('o')
             $batchState.last_error = $null
             Save-State $state
-            $result = Invoke-CachedRuntime $illustrator $configuration
-            if ($result.StartsWith('OK|')) { break }
+            $existingGroups += [string]$batchState.group_name
+            Write-Output "DONE|batch=$($batchState.index)|group=$($batchState.group_name)|$result"
 
-            $batchState.last_error = $result
-            Save-State $state
-            $unrecoverable = $result -match 'TARGET_DOCUMENT_MISSING|AI_DOCUMENT_REQUIRED|Unsupported operation'
-            if ($unrecoverable -or $sessionAttempt -ge $InSessionRetryLimit) { break }
-            Start-Sleep -Milliseconds 80
-        }
-        if (-not $result.StartsWith('OK|')) {
-            $completed = @($state.batches | Where-Object { $_.completed }).Count
-            Write-Output "RESUME_REQUIRED|failed_batch=$($batchState.index)|completed=$completed/$($state.batches.Count)|state=$statePath|existing_artwork_preserved=true"
-            exit 2
-        }
-
-        $batchState.completed = $true
-        $batchState.completed_at = [DateTime]::UtcNow.ToString('o')
-        $batchState.last_error = $null
-        Save-State $state
-        $existingGroups += [string]$batchState.group_name
-        Write-Output "DONE|batch=$($batchState.index)|group=$($batchState.group_name)|$result"
-
-        $checkpointDue = -not $hasCheckpoint -or ([DateTime]::UtcNow - $lastCheckpoint).TotalSeconds -ge $CheckpointSeconds
-        if ($checkpointDue) {
-            $targetDocumentName = Save-AiCheckpoint $illustrator $targetDocumentName
-            $lastCheckpoint = [DateTime]::UtcNow
-            $hasCheckpoint = $true
+            $checkpointDue = -not $hasCheckpoint -or ([DateTime]::UtcNow - $lastCheckpoint).TotalSeconds -ge $CheckpointSeconds
+            if ($checkpointDue) {
+                $targetDocumentName = Save-AiCheckpoint $illustrator $targetDocumentName
+                $lastCheckpoint = [DateTime]::UtcNow
+                $hasCheckpoint = $true
+            }
         }
     }
 
@@ -395,11 +444,17 @@ try {
     Assert-CompleteArtwork $illustrator $targetDocumentName
     $targetDocumentName = Save-AiCheckpoint $illustrator $targetDocumentName
     Export-FinalPng $illustrator $targetDocumentName
+    if ($Mode -eq 'Trace') {
+        $state.target_document = $targetDocumentName
+        $state.trace_in_progress = $false
+        Save-State $state
+    }
     if (-not (Test-Path -LiteralPath $OutputAi) -or -not (Test-Path -LiteralPath $OutputPng)) {
         throw 'QA_FAILED|The expected AI or final PNG file is missing.'
     }
-    $mode = if ($continued) { 'continued' } else { 'fresh' }
-    Write-Output "CELL_LCT_COMPLETE|cache=$cachePath|ai=$OutputAi|png=$OutputPng|batches=$completedCount/$($state.batches.Count)|mode=$mode|illustrator_window_untouched=true"
+    $resumeStatus = if ($continued) { 'continued' } else { 'fresh' }
+    $viewStatus = if ($Mode -eq 'Trace') { 'view=fit-artboard' } else { 'illustrator_window_untouched=true' }
+    Write-Output "CELL_LCT_COMPLETE|cache=$cachePath|ai=$OutputAi|png=$OutputPng|batches=$completedCount/$($state.batches.Count)|mode=$resumeStatus|$viewStatus"
 } finally {
     if (Test-Path -LiteralPath $batchPayloadPath) {
         Remove-Item -LiteralPath $batchPayloadPath -Force -ErrorAction SilentlyContinue

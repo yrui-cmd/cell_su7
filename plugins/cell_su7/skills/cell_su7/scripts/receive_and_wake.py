@@ -93,7 +93,11 @@ def probe(thread_id):
 
 
 def prepare(root, *, thread_id, application, image=None, image_id=None, text_manifest=None,
-            credits=1, approve_high_cost=False, authorize_wake=False, call=api):
+            credits=1, approve_high_cost=False, authorize_wake=False, call=api,
+            mode=None, max_cursor_cm_per_second=None):
+    from path_speed import illustrator_options
+
+    speed = illustrator_options(application, mode, max_cursor_cm_per_second)
     root = Path(root).resolve()
     if not authorize_wake:
         raise ValueError('Original-chat wake authorization required')
@@ -108,6 +112,9 @@ def prepare(root, *, thread_id, application, image=None, image_id=None, text_man
             old = read(root)
             if old['thread_id'] != thread_id or old['application'] != application:
                 raise ValueError('Existing job belongs to a different chat or backend')
+            if mode is not None and (old.get('drawing_mode', 'quick') != mode or
+                                     old.get('max_cursor_cm_per_second') != speed):
+                raise ValueError('The original drawing options remain bound to this job')
             if image_id and old.get('image_id') != image_id:
                 raise ValueError('Existing image id mismatch')
             if image and old.get('input_sha256') != digest(image):
@@ -121,6 +128,10 @@ def prepare(root, *, thread_id, application, image=None, image_id=None, text_man
                  'wake_authorized':True, 'wake_state':'pending', 'nonce':uuid.uuid4().hex,
                  'status':'waiting' if image_id else 'submitting', 'created_at':time.time(),
                  'output_svg':str(root/'received-vector.svg'), 'estimated_credits':credits}
+        if mode is not None:
+            state['drawing_mode'] = mode
+        if speed is not None:
+            state['max_cursor_cm_per_second'] = speed
         if image:
             image = Path(image).resolve()
             state['input_sha256'] = digest(image)
@@ -265,11 +276,15 @@ def launch(root):
 
 
 def main():
+    from path_speed import trace_speed
+
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('action', choices=['start','worker','status','stop','resume','ack','probe'])
     p.add_argument('--job-dir',type=Path)
     p.add_argument('--thread-id',default=os.environ.get('CODEX_THREAD_ID'))
     p.add_argument('--application',choices=['ppt','ai'])
+    p.add_argument('--mode',choices=['quick','trace'])
+    p.add_argument('--max-cursor-cm-per-second',type=trace_speed)
     p.add_argument('--input-image',type=Path)
     p.add_argument('--image-id')
     p.add_argument('--text-manifest',type=Path)
@@ -289,7 +304,8 @@ def main():
             probe(a.thread_id)  # Fail before upload if the actual desktop bridge is unavailable.
             result=prepare(root,thread_id=a.thread_id,application=a.application,image=a.input_image,
                            image_id=a.image_id,text_manifest=a.text_manifest,credits=a.estimated_credits,
-                           approve_high_cost=a.approve_high_cost,authorize_wake=a.authorize_wake)
+                           approve_high_cost=a.approve_high_cost,authorize_wake=a.authorize_wake,
+                           mode=a.mode,max_cursor_cm_per_second=a.max_cursor_cm_per_second)
             result={**result,'receiver_pid':launch(root)}
         elif a.action=='worker':
             result=worker(root)

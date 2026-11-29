@@ -54,6 +54,8 @@ jobs:
         run: python tests/test_compound_holes.py
       - name: Test macOS Illustrator bridge with mocked Apple Events
         run: python tests/test_mac_illustrator.py
+      - name: Test Illustrator tracing routes and native contour data
+        run: python tests/test_illustrator_trace.py
       - name: Test shared core and editable OOXML output
         run: python tests/test_cross_platform.py
 

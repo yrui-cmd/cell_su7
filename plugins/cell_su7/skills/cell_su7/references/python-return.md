@@ -12,7 +12,7 @@
 python scripts/run_cell_su7.py --input-image 已核验图片.png --text-manifest text.json --output-root 输出目录 --application ppt --background --thread-id 原对话ID --authorize-wake
 ```
 
-无文字时不传 `--text-manifest`；选Illustrator时用 `--application ai`。预计超过1额度沿用原来的真实确认并加 `--approve-high-cost`，不能把该参数当作客户答复。`--authorize-wake` 表示本任务已获原对话接续授权，不授权给其他聊天发消息。
+无文字时不传 `--text-manifest`。Illustrator 使用 `--application ai`。如选择细节描摹，可加 `--mode trace`，以及更低的 `--max-cursor-cm-per-second`。接收状态会保存所选方式和限速。预计超过1额度沿用原来的真实确认并加 `--approve-high-cost`，不能把该参数当作客户答复。`--authorize-wake` 表示本任务已获原对话接续授权，不授权给其他聊天发消息。
 
 入口先只读检查桌面通道，再保存输入副本、清单、原对话及提交状态，随后只提交一次，记录真实 `image_id`。网络超时导致上传回执未知时停在 `submit_unknown`，先核对原请求，不再次上传。返回任务目录后结束等待轮次；由 Python 接收，不让助手或其他代理继续轮询。
 
@@ -39,6 +39,6 @@ python scripts/receive_and_wake.py start --job-dir 原任务接收目录 --image
 python scripts/receive_and_wake.py ack --job-dir 原目录 --thread-id 原对话ID --nonce 接续标记
 ```
 
-有 `text-manifest.json` 时用原来的 `merge_live_text.py` 将文字恢复到新的Master SVG；保留下载原件。之后按已选PPT/Illustrator后端继续校验、绘图、保存与预览，不重新识别、去水印或扣费。SVG接收并不代表已绘制完成。用户要求停止时，执行 `stop --job-dir 原目录 --thread-id 原对话ID`；停止后不唤醒、不画图，只有用户明确要求恢复才 `resume`。
+有 `text-manifest.json` 时用原来的 `merge_live_text.py` 将文字恢复到新的Master SVG；保留下载原件。之后按已选 PPT/Illustrator 后端继续校验、绘图、保存与预览。Illustrator 若有 `drawing_mode` 和 `max_cursor_cm_per_second`，把它们传入 SVG 绘图入口，不重新识别、去水印或扣费。SVG接收并不代表已绘制完成。用户要求停止时，执行 `stop --job-dir 原目录 --thread-id 原对话ID`；停止后不唤醒、不画图，只有用户明确要求恢复才 `resume`。
 
 `status --job-dir 原目录` 仅看本地状态。`probe --thread-id 原对话ID` 仅检验桌面连接，不发消息、不收费。Windows桌面管道可本机验证；其他平台只有实际可用桌面通道时才能宣称自动接续可用，否则保留结果并说明限制。

@@ -1,3 +1,10 @@
+# 0.4.12 — Illustrator detailed tracing
+
+- Add a selectable native Illustrator playback mode with up to 12 contour-following pointers and a 3 cm/s ceiling per pointer.
+- Preserve original paint order, compound holes and live text as each native object completes.
+- Carry the choice through SVG, image and background-receipt entrypoints. Keep the selected speed available on the original job.
+- Validate Illustrator 2026 on Windows and exercise the macOS bridge with mocks.
+
 # 0.4.11 — speed-limited detailed tracing
 
 - Cap each detailed-tracing cursor at 3 cm/s in the fitted PowerPoint preview.

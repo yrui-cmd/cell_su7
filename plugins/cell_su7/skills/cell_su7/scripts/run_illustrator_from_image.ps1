@@ -1,4 +1,4 @@
-﻿#requires -Version 5.1
+#requires -Version 5.1
 
 [CmdletBinding()]
 param(
@@ -33,10 +33,15 @@ param(
     [ValidateRange(1, 50)]
     [int]$MaxBatchSize = 50,
 
+    [ValidateSet('Quick','Trace')][string]$Mode = 'Quick',
+    [ValidateScript({ $_ -gt 0 -and $_ -le 3.0 })][double]$MaxCursorCmPerSecond = 3.0,
     [switch]$DryRun
 )
 
 $ErrorActionPreference = "Stop"
+if ($Mode -ne 'Trace' -and $PSBoundParameters.ContainsKey('MaxCursorCmPerSecond')) {
+    throw 'MaxCursorCmPerSecond requires Trace mode'
+}
 
 $inputPath = (Resolve-Path -LiteralPath $InputImage).Path
 $manifestPath = if ($TextManifest) { (Resolve-Path -LiteralPath $TextManifest).Path } else { $null }
@@ -95,6 +100,10 @@ $arguments = @{
     MaxBatchSize = $MaxBatchSize
 }
 if ($DryRun) { $arguments.DryRun = $true }
+if ($Mode -eq 'Trace') {
+    $arguments.Mode = $Mode
+    $arguments.MaxCursorCmPerSecond = $MaxCursorCmPerSecond
+}
 
 & $runner @arguments | Out-Null
 

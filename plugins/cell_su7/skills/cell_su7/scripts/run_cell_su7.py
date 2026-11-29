@@ -5,6 +5,7 @@ from pathlib import Path
 import platform
 import subprocess
 import sys
+from path_speed import illustrator_options, trace_speed
 
 def main():
     parser=argparse.ArgumentParser()
@@ -19,7 +20,13 @@ def main():
     parser.add_argument('--background',action='store_true',help='Python receives the SVG then wakes the original chat; no scheduler')
     parser.add_argument('--thread-id')
     parser.add_argument('--authorize-wake',action='store_true')
+    parser.add_argument('--mode', choices=['quick','trace'], help='Illustrator drawing mode')
+    parser.add_argument('--max-cursor-cm-per-second', type=trace_speed)
     args=parser.parse_args()
+    try:
+        speed = illustrator_options(args.application, args.mode, args.max_cursor_cm_per_second)
+    except ValueError as error:
+        parser.error(str(error))
     scripts=Path(__file__).resolve().parent
     if args.background:
         if not args.input_image or not args.thread_id or not args.authorize_wake:
@@ -49,6 +56,15 @@ def main():
                  '--output-root',str(args.output_root),'--application',args.application,'--estimated-credits',str(args.estimated_credits)]
         if args.text_manifest: command+=['--text-manifest',str(args.text_manifest)]
         if args.approve_high_cost: command+=['--approve-high-cost']
+    if args.mode is not None:
+        if args.input_image and platform.system() == 'Windows' and not args.background:
+            command.extend(['-Mode', args.mode.capitalize()])
+            if speed is not None:
+                command.extend(['-MaxCursorCmPerSecond', str(speed)])
+        else:
+            command.extend(['--mode', args.mode])
+            if speed is not None:
+                command.extend(['--max-cursor-cm-per-second', str(speed)])
     subprocess.run(command,check=True)
     return 0
 
