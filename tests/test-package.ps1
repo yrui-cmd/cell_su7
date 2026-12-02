@@ -25,6 +25,9 @@ $required = @(
     'plugins\cell_su7\skills\cell_su7\scripts\path_speed.py',
     'plugins\cell_su7\skills\cell_su7\scripts\cell_lct_trace.jsx',
     'plugins\cell_su7\skills\cell_su7\scripts\prepare_illustrator_trace.py',
+    'plugins\cell_su7\skills\cell_su7\scripts\render_anime_playback.py',
+    'plugins\cell_su7\skills\cell_su7\references\anime-playback.md',
+    'plugins\cell_su7\skills\cell_su7\requirements-anime.txt',
     'plugins\cell_su7\skills\cell_su7\scripts\run_from_svg.ps1',
     'plugins\cell_su7\skills\cell_su7\scripts\run_from_svg.py',
     'plugins\cell_su7\skills\cell_su7\scripts\run_from_image.ps1',
@@ -43,7 +46,7 @@ foreach ($forbidden in @('FROZEN-MANIFEST.json', 'update-frozen-manifest.ps1')) 
 }
 
 $plugin = Get-Content -LiteralPath (Join-Path $pluginRoot '.codex-plugin\plugin.json') -Raw -Encoding UTF8 | ConvertFrom-Json
-if ($plugin.name -ne 'cell_su7' -or $plugin.version -ne '0.4.12' -or $plugin.skills -ne './skills/' -or $plugin.license -ne 'MIT') { throw 'Plugin identity is invalid.' }
+if ($plugin.name -ne 'cell_su7' -or $plugin.version -ne '0.4.13' -or $plugin.skills -ne './skills/' -or $plugin.license -ne 'MIT') { throw 'Plugin identity is invalid.' }
 if ($plugin.interface.displayName -ne 'cell_su7' -or $plugin.author.name -ne 'yrui-cmd') { throw 'Plugin display identity is invalid.' }
 if (Test-Path -LiteralPath (Join-Path $repoRoot '.agents\plugins\marketplace.json')) { throw 'Marketplace metadata must not be included.' }
 
@@ -92,7 +95,7 @@ try {
     $installed = Join-Path $installRoot 'cell_su7\SKILL.md'
     if (-not (Test-Path -LiteralPath $installed -PathType Leaf)) { throw 'Install smoke test failed.' }
     if ((Get-Item -LiteralPath (Split-Path -Parent $installed)).LinkType) { throw 'Public installer created a link instead of a copy.' }
-    foreach ($relative in @('scripts\run_ppt_path_playback.ps1', 'scripts\prepare_path_playback.py', 'scripts\ppt_swarm_playback.py', 'scripts\cursor_overlay.py', 'scripts\path_trace.py', 'scripts\path_speed.py', 'scripts\cell_lct_trace.jsx', 'scripts\prepare_illustrator_trace.py')) {
+    foreach ($relative in @('scripts\run_ppt_path_playback.ps1', 'scripts\prepare_path_playback.py', 'scripts\ppt_swarm_playback.py', 'scripts\cursor_overlay.py', 'scripts\path_trace.py', 'scripts\path_speed.py', 'scripts\cell_lct_trace.jsx', 'scripts\prepare_illustrator_trace.py', 'scripts\render_anime_playback.py', 'references\anime-playback.md', 'requirements-anime.txt')) {
         $sourceFile=Join-Path $skillRoot $relative
         $installedFile=Join-Path (Split-Path -Parent $installed) $relative
         if (-not (Test-Path -LiteralPath $installedFile -PathType Leaf) -or (Get-FileHash -LiteralPath $sourceFile).Hash -ne (Get-FileHash -LiteralPath $installedFile).Hash) { throw "Installed playback helper differs: $relative" }
@@ -131,4 +134,4 @@ finally {
     }
 }
 
-Write-Output 'PACKAGE_OK|skill=cell_su7|version=0.4.12|platforms=windows,macos|freeze=removed|secret_scan=clean'
+Write-Output "PACKAGE_OK|skill=cell_su7|version=$($plugin.version)|platforms=windows,macos|freeze=removed|secret_scan=clean"

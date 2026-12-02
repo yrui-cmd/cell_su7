@@ -102,6 +102,16 @@ python plugins/cell_su7/skills/cell_su7/scripts/run_cell_su7.py --input-svg mast
 
 想更慢时可加 `--max-cursor-cm-per-second 2`。Windows Illustrator 2026 已实测。macOS 走同一套绘制脚本，桥接已通过模拟测试。 [Illustrator 演示流程](plugins/cell_su7/skills/cell_su7/references/illustrator-workflow.md)
 
+### 第三种展示「动漫图画图」
+
+说“用 cell_su7 第三种展示，动漫图画图”即可选择。新图片仍按 SU7 流程交给小描识别，收到路径并恢复可编辑文字后，用核验过的 Master SVG 生成 MP4。画布上依次出现淡色草稿、逐笔勾线、分区上色和完整成图，默认 18 秒。
+
+```bash
+python plugins/cell_su7/skills/cell_su7/scripts/run_cell_su7.py --input-svg master.svg --output-root output --mode anime
+```
+
+识别完成的 SVG 可用于重复展示。需要同时交付可编辑文件时加 `--application ppt` 或 `--application ai`。 [动漫图画图的安装与展示流程](plugins/cell_su7/skills/cell_su7/references/anime-playback.md)
+
 安装会同时安装必需依赖 **cell_no_ai**；插件包内包含两个独立 skill。已有 cell_no_ai 会自动核对官方主分支并同步更新，修改前备份 skill 文件，保留密钥和配置。手动安装时请同时复制两个 skill 目录。安装依赖不代表同意付费去水印，提交前仍必须查询实时余额并确认 1 额度费用。
 
 独立依赖源码：[cell_no_ai](https://github.com/yrui-cmd/cell_no_ai)。新版必须等待领取结果后交付，并在每次调用时说明两项功能；收到结果直接提供图片或链接。

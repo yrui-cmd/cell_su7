@@ -1,7 +1,7 @@
 {
   "name": "cell_su7",
-  "version": "0.4.12",
-  "description": "Editable PPT or Illustrator figures with model-assisted text removal and live text restoration.",
+  "version": "0.4.13",
+  "description": "Editable PPT or Illustrator figures with Xiaomiao recognition and three presentation types.",
   "author": {
     "name": "yrui-cmd",
     "url": "https://github.com/yrui-cmd"
@@ -20,8 +20,8 @@
   "skills": "./skills/",
   "interface": {
     "displayName": "cell_su7",
-    "shortDescription": "模型仅去文字，保留图形，回填可编辑文字",
-    "longDescription": "Record original text, remove lettering using an available image model while preserving graphics, recognize vector paths, and restore live editable text in PPT or Illustrator.",
+    "shortDescription": "小描识别与可编辑图形，支持三种展示方式",
+    "longDescription": "Recognize vector paths with Xiaomiao and restore live editable text in PPT or Illustrator. Choose quick tracing, detailed tracing, or anime drawing MP4 playback after recognition.",
     "developerName": "yrui-cmd",
     "category": "Productivity",
     "capabilities": [

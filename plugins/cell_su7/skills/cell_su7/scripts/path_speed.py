@@ -29,6 +29,14 @@ def illustrator_options(application, mode, speed):
     return trace_speed(speed) if mode == "trace" else None
 
 
+def playback_speed(application, mode, speed):
+    if mode == "anime":
+        if speed is not None:
+            raise ValueError("Cursor speed is available with Illustrator Trace mode")
+        return None
+    return illustrator_options(application, mode, speed)
+
+
 @dataclass(frozen=True)
 class DisplayScale:
     mm_per_point: float

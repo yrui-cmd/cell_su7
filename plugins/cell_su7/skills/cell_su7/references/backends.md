@@ -15,6 +15,8 @@ Windows native reconstruction playback additionally requires `pypinyin` and `pyw
 
 Change `ppt` to `ai` for Illustrator. For approved vector input use `--input-svg master.svg` without `--text-manifest`.
 
+For the third presentation type, use `--input-svg master.svg --mode anime` after Xiaomiao recognition, text restoration and SVG validation. The [anime drawing renderer](anime-playback.md) writes a local MP4. The editable backend remains selectable through `--application`.
+
 Illustrator must already be running with the target document open. Windows uses `Illustrator.Application.30`; macOS resolves the installed app by bundle id `com.adobe.illustrator`. macOS may require Automation permission for the launching host to control Illustrator. A denied or unavailable bridge is an explicit failure, not permission to launch another app or silently fall back to raster artwork.
 
 PowerPoint file generation does not need PowerPoint running. To append to a saved deck, the lower-level PPT backend accepts `--input-pptx` and `--slide-index`; save to a new output path. The Windows legacy COM path remains available explicitly for simple non-compound illustrations. WPS is experimental and is not the default.

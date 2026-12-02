@@ -95,9 +95,9 @@ def probe(thread_id):
 def prepare(root, *, thread_id, application, image=None, image_id=None, text_manifest=None,
             credits=1, approve_high_cost=False, authorize_wake=False, call=api,
             mode=None, max_cursor_cm_per_second=None):
-    from path_speed import illustrator_options
+    from path_speed import playback_speed
 
-    speed = illustrator_options(application, mode, max_cursor_cm_per_second)
+    speed = playback_speed(application, mode, max_cursor_cm_per_second)
     root = Path(root).resolve()
     if not authorize_wake:
         raise ValueError('Original-chat wake authorization required')
@@ -214,7 +214,8 @@ def wake(root, state, bridge_factory=bridge_for):
                   f"任务目录：{Path(root).resolve()}\n接续标记：{state['nonce']}\n"
                   f"先按 {SCRIPTS.parent/'SKILL.md'} 的原对话接续规则处理。"
                   "读取 receive-state.json，核对原对话、任务编号、SVG摘要，并运行 receive_and_wake.py ack。"
-                  "沿用已选 PPT/Illustrator，若有 text-manifest 先恢复可编辑文字，再继续校验与绘图。"
+                  "若有 text-manifest，先恢复可编辑文字并校验 Master SVG。"
+                  "按已选后端和展示方式交付。drawing_mode 为 anime 时，用核验后的 Master SVG 生成动漫图画图 MP4。"
                   "只使用已收到的结果，不重新上传、不重复去水印、不重复扣费、不创建定时任务。"
                   "如果用户后来要求停止，保留结果并停止绘图。")
         state.update(wake_state='sending', status='wake_sending')
@@ -283,7 +284,7 @@ def main():
     p.add_argument('--job-dir',type=Path)
     p.add_argument('--thread-id',default=os.environ.get('CODEX_THREAD_ID'))
     p.add_argument('--application',choices=['ppt','ai'])
-    p.add_argument('--mode',choices=['quick','trace'])
+    p.add_argument('--mode',choices=['quick','trace','anime'])
     p.add_argument('--max-cursor-cm-per-second',type=trace_speed)
     p.add_argument('--input-image',type=Path)
     p.add_argument('--image-id')
@@ -299,7 +300,8 @@ def main():
         if not a.job_dir: p.error('--job-dir is required')
         root=a.job_dir.resolve()
         if a.action=='start':
-            if not a.application or not a.authorize_wake: p.error('--application and --authorize-wake are required')
+            if not a.authorize_wake: p.error('--authorize-wake is required')
+            if not a.application and a.mode != 'anime': p.error('--application is required for native drawing')
             if a.estimated_credits>1 and not a.approve_high_cost: p.error('CREDIT_CONFIRM_REQUIRED')
             probe(a.thread_id)  # Fail before upload if the actual desktop bridge is unavailable.
             result=prepare(root,thread_id=a.thread_id,application=a.application,image=a.input_image,

@@ -1,3 +1,8 @@
+# 0.4.13 — anime drawing presentation
+
+- Add 动漫图画图 as the third presentation type, with a pale draft, progressive inking, regional color, and a hold on the finished vector render.
+- Carry the presentation choice through Xiaomiao receipt and text restoration. Render an MP4 from the validated Master SVG and optionally build the selected editable format.
+
 # 0.4.12 — Illustrator detailed tracing
 
 - Add a selectable native Illustrator playback mode with up to 12 contour-following pointers and a 3 cm/s ceiling per pointer.

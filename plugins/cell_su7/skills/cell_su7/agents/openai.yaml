@@ -1,4 +1,4 @@
 interface:
   display_name: "cell_su7"
-  short_description: "模型仅去文字并保留图形，回填可编辑文字，自选 PPT 或 Illustrator"
+  short_description: "小描识别与可编辑图形，支持快速描摹、细节描摹和动漫图画图"
   default_prompt: "Use $cell_su7 to preserve my figure graphics, restore editable text, and draw in my chosen PPT or Adobe Illustrator."

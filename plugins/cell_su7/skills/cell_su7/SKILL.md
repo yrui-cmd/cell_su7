@@ -1,17 +1,27 @@
 ---
 name: cell_su7
-description: Reconstruct image-based scientific figures as editable PowerPoint or Adobe Illustrator artwork, recording text, removing lettering with an available image-editing model while preserving graphics, and restoring live editable text. Use for cell_su7, scientific diagrams, reference-image reconstruction and approved vector SVGs.
+description: Reconstruct images with Xiaomiao as editable PowerPoint or Illustrator artwork with live text. Use for cell_su7, image-to-vector reconstruction, and quick tracing, detailed tracing, or anime drawing (动漫图画图) playback from recognized SVGs.
 ---
 
 # cell_su7
 
 `original image -> text manifest + model-cleaned image -> optional confirmed cell_no_ai processing -> path-return SVG -> live text restoration -> PPT / Illustrator`
 
+## Choose a presentation type
+
+1. **快速描摹 (Quick tracing)**. Use PowerPoint drag preview or Illustrator batch drawing. This is the native default.
+2. **细节描摹 (Detailed tracing)**. Follow each contour at the moving cursor tip, with the native per-cursor speed limit.
+3. **动漫图画图 (Anime drawing)**. On a clean canvas, reveal a pale draft, ink the contours, fill color regions, and hold the finished artwork in an MP4. Use [references/anime-playback.md](references/anime-playback.md).
+
+The third choice applies at presentation time. For a new raster image, finish the same Xiaomiao recognition, receipt validation and live text restoration first. Reuse the completed Master SVG when the recognized result already exists. A request for only this MP4 can omit the editable application. Add the selected editable backend when the user also needs PPTX or AI.
+
+## Image recognition
+
 1. Preserve the original image. For images containing text, read [references/text-workflow.md](references/text-workflow.md), transcribe the original lettering and positions into a text manifest, then use an available image-editing model to remove only the lettering. No specific provider or model, including Image 2, is required.
 2. Compare the cleaned image against the original: keep the full canvas, layout, shapes, connectors, colors, line weights and proportions unchanged. If the model changes non-text content, correct the cleanup before path recognition; do not claim unchanged graphics without inspection.
-3. Respect the user's choice of PPT or Adobe Illustrator. If unspecified, ask `用 PPT 还是 Adobe Illustrator？` before a paid request.
+3. For editable output, respect the user's choice of PPT or Adobe Illustrator. If unspecified, ask `用 PPT 还是 Adobe Illustrator？` before a paid request. For anime drawing video alone, the completed Master SVG is sufficient.
 4. Before submitting the verified cleaned image, follow [references/optional-no-ai.md](references/optional-no-ai.md): ask whether to use the additional 1-credit cell_no_ai treatment unless the user already explicitly accepted or declined it for this image. If yes, wait for and download the actual cell_no_ai result, verify it, and submit that returned image directly for path recognition. If no, submit the verified cleaned image directly. Use the bundled API adapter; do not add a resolution-enhancement step. Pass the original text manifest to the image entrypoint so the returned vector geometry receives live SVG text before native drawing. Preserve raw vector output for inspection. A text-free image can use the same entrypoint without a manifest; original-with-text direct recognition is only an explicitly requested alternative.
-5. Validate the Master SVG, then follow the selected backend. An approved SVG can enter post-processing directly. Allocate the next `shibielujingN` basename with the bundled allocator.
+5. Validate the Master SVG, then follow the selected editable backend and presentation type. An approved completed SVG can enter post-processing directly. Allocate the next `shibielujingN` basename with the bundled allocator.
 
 ## Python result return (no scheduled tasks)
 
@@ -31,7 +41,7 @@ Check that the recognition input preserves the full canvas aspect ratio, layout 
 
 ## Preferred playback: graphic dragging and editable text
 
-On Windows PowerPoint, prepare the complete native editable PPTX first. For playback, run `scripts/run_ppt_path_playback.ps1 -InputPptx <prepared.pptx> -OutputPptx <new-playback.pptx>` against that deck and write to a unique output copy. Use `-Mode Drag` when the user asks for 快速描摹 or the first display. Use `-Mode Trace` when the user asks for 细节描摹 or the second display. If the user wants to choose, offer those two named options. Without a choice, 快速描摹 is the default.
+For native Windows PowerPoint playback, prepare the complete editable PPTX first. Run `scripts/run_ppt_path_playback.ps1 -InputPptx <prepared.pptx> -OutputPptx <new-playback.pptx>` to create a unique preview copy. Use `-Mode Drag` for 快速描摹 (first type) or `-Mode Trace` for 细节描摹 (second type). The native default is 快速描摹.
 
 - **快速描摹** (`-Mode Drag`) expands a drag box on frames, pictures and groups before revealing their native content. Text-bearing frames expand before their text appears.
 - **细节描摹** (`-Mode Trace`) starts each pointer on a native contour and draws the outline at its tip. The full native graphic appears when its contour finishes. Each pointer has a default ceiling of 3 cm/s on the displayed preview. Use `-MaxCursorCmPerSecond` for a lower positive limit, for example `-MaxCursorCmPerSecond 2`. Each pointer hides while transferring between disconnected contours.
@@ -46,7 +56,7 @@ macOS PowerPoint uses the editable-file backend.
 
 ## Native Illustrator playback
 
-Offer the same two named options for Illustrator. 快速描摹 uses the existing native batch drawing. 细节描摹 splits the full source-order path sequence among up to 12 pointers and extends an outline at each cursor tip; each pointer is capped at 3 cm/s on the current display. Pointers hide during transfers and disappear as their work ends. See [the Illustrator playback and resume workflow](references/illustrator-workflow.md).
+In Illustrator, 快速描摹 uses native batch drawing. 细节描摹 splits the full source-order path sequence among up to 12 pointers and extends an outline at each cursor tip. Each pointer is capped at 3 cm/s on the current display. Pointers hide during transfers and disappear as their work ends. See [the Illustrator playback and resume workflow](references/illustrator-workflow.md).
 
 With an approved SVG, use `run_cell_su7.py --input-svg master.svg --application ai --output-root output --mode trace`. Pass `--max-cursor-cm-per-second` for a lower speed. When continuing an image job, use the Illustrator options recorded in `receive-state.json` to draw from the received SVG.
 
@@ -65,7 +75,7 @@ Use [references/platform-contract.json](references/platform-contract.json) for s
 
 If the canvas or application turns white, read [references/white-overlay-diagnostics.md](references/white-overlay-diagnostics.md). Check compound-contour loss before blaming visibility or depth. The fast PPT output should be validated in PowerPoint, not inferred from an SVG preview alone.
 
-Default prepared-image return on a verified Codex desktop: `python scripts/run_cell_su7.py --input-image <cleaned-image> --text-manifest <text.json> --output-root <directory> --application ppt|ai --background --thread-id <original-thread-id> --authorize-wake`. This returns a durable job directory; receive/resume that directory rather than repeating submission.
+Default prepared-image return on a verified Codex desktop: `python scripts/run_cell_su7.py --input-image <cleaned-image> --text-manifest <text.json> --output-root <directory> --application ppt|ai --background --thread-id <original-thread-id> --authorize-wake`. This returns a durable job directory for receive/resume. For 动漫图画图 add `--mode anime` so the receiver records the choice. Omit `--application` for video alone.
 The older foreground commands remain available when explicitly needed: `scripts/run_cell_su7.ps1` on Windows or `python scripts/run_cell_su7.py` without `--background`; neither creates a scheduled task.
 Approved SVG: use `--input-svg` instead of `--input-image`; already-restored text should be in that SVG.
 
@@ -89,7 +99,7 @@ Before reconstruction, show `识别结构。` and a short harmless joke; during 
 
 ## Completion
 
-Preserve all original image content through recognition, validate true vector output, keep repeated objects independent and preserve existing artwork. Apply the selected backend's original completion checks before claiming success. PPT delivers editable PPTX; Illustrator saves AI and exports the final PNG.
+Preserve all original image content through recognition, validate true vector output, keep repeated objects independent and preserve existing artwork. Apply the selected backend's completion checks before reporting success. PPT delivers editable PPTX. Illustrator saves AI and exports PNG. For 动漫图画图, verify the MP4 opens and shows the draft, ink, color, and full vector render.
 
 ## Balance reporting
 

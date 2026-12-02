@@ -56,6 +56,8 @@ jobs:
         run: python tests/test_mac_illustrator.py
       - name: Test Illustrator tracing routes and native contour data
         run: python tests/test_illustrator_trace.py
+      - name: Test anime presentation routing
+        run: python tests/test_anime_playback.py
       - name: Test shared core and editable OOXML output
         run: python tests/test_cross_platform.py
 

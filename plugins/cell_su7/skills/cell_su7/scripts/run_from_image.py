@@ -5,12 +5,13 @@ from __future__ import annotations
 
 import argparse
 import json
+import platform
 import shutil
 import subprocess
 import sys
 from pathlib import Path
 
-from path_speed import illustrator_options, trace_speed
+from path_speed import playback_speed, trace_speed
 
 
 def run(*args: str):
@@ -19,7 +20,7 @@ def run(*args: str):
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--application", choices=["ppt", "ai"], default="ppt")
+    parser.add_argument("--application", choices=["ppt", "ai"])
     parser.add_argument("--input-image", required=True, type=Path)
     parser.add_argument("--text-manifest", type=Path, help="Recorded original text; input image must already be text-free")
     parser.add_argument("--output-root", required=True, type=Path)
@@ -27,11 +28,14 @@ def main() -> int:
     parser.add_argument("--slide-index", type=int, default=0)
     parser.add_argument("--estimated-credits", type=int, default=1)
     parser.add_argument("--approve-high-cost", action="store_true")
-    parser.add_argument('--mode', choices=['quick','trace'], help='Illustrator drawing mode')
+    parser.add_argument('--mode', choices=['quick','trace','anime'])
     parser.add_argument('--max-cursor-cm-per-second', type=trace_speed)
     args = parser.parse_args()
+    application = args.application or ("ppt" if args.mode != "anime" else None)
+    if args.input_pptx and application != "ppt":
+        parser.error("--input-pptx requires the PowerPoint backend")
     try:
-        speed = illustrator_options(args.application, args.mode, args.max_cursor_cm_per_second)
+        speed = playback_speed(application, args.mode, args.max_cursor_cm_per_second)
     except ValueError as error:
         parser.error(str(error))
     scripts = Path(__file__).resolve().parent
@@ -40,7 +44,7 @@ def main() -> int:
         [sys.executable, str(allocator), "--root", str(args.output_root.resolve())], text=True
     ).strip().splitlines()[-1]
     job = args.output_root.resolve() / base_name
-    job.mkdir(parents=True, exist_ok=True)
+    job.mkdir(parents=True, exist_ok=args.mode != "anime")
     if args.text_manifest:
         recorded_manifest = job / "text-manifest.json"
         shutil.copyfile(args.text_manifest.resolve(), recorded_manifest)
@@ -48,34 +52,49 @@ def main() -> int:
 
     raw_svg = job / f"{base_name}-vector.svg"
     master_svg = job / f"{base_name}.svg"
-    vector_command = [
-        str(scripts / "vectorize_xiaomiao.py"),
-        "--input-image", str(args.input_image.resolve()),
-        "--output-svg", str(raw_svg),
-        "--estimated-credits", str(args.estimated_credits),
-    ]
-    if args.approve_high_cost:
-        vector_command.append("--approve-high-cost")
-    run(*vector_command)
+    if args.mode == "anime" and platform.system() == "Windows":
+        vector_command = [
+            "powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
+            str(scripts / "vectorize-xiaomiao.ps1"),
+            "-InputImage", str(args.input_image.resolve()), "-OutputSvg", str(raw_svg),
+            "-EstimatedCredits", str(args.estimated_credits),
+        ]
+        if args.approve_high_cost:
+            vector_command.append("-ApproveHighCost")
+        subprocess.run(vector_command, check=True)
+    else:
+        vector_command = [
+            str(scripts / "vectorize_xiaomiao.py"),
+            "--input-image", str(args.input_image.resolve()), "--output-svg", str(raw_svg),
+            "--estimated-credits", str(args.estimated_credits),
+        ]
+        if args.approve_high_cost:
+            vector_command.append("--approve-high-cost")
+        run(*vector_command)
     if args.text_manifest:
         run(str(scripts / "merge_live_text.py"), "--input-svg", str(raw_svg),
             "--text-manifest", str(args.text_manifest.resolve()), "--output-svg", str(master_svg))
     else:
         shutil.copyfile(raw_svg, master_svg)
-    command = [str(scripts / ("run_from_svg.py" if args.application == "ppt" else "run_illustrator.py")),
-               "--input-svg", str(master_svg), "--output-root", str(args.output_root.resolve()), "--job-name", base_name]
-    if args.application == "ppt":
-        command.extend(["--slide-index", str(args.slide_index)])
-        if args.input_pptx:
-            command.extend(["--input-pptx", str(args.input_pptx.resolve())])
-    elif args.input_pptx:
-        raise ValueError("--input-pptx only applies to PowerPoint")
-    if args.mode is not None:
-        command.extend(["--mode", args.mode])
-        if speed is not None:
-            command.extend(["--max-cursor-cm-per-second", str(speed)])
-    run(*command)
-    print(json.dumps({"ok": True, "base_name": base_name, "master_svg": str(master_svg)}, ensure_ascii=False, separators=(",", ":")))
+    if application:
+        command = [str(scripts / ("run_from_svg.py" if application == "ppt" else "run_illustrator.py")),
+                   "--input-svg", str(master_svg), "--output-root", str(args.output_root.resolve()), "--job-name", base_name]
+        if application == "ppt":
+            command.extend(["--slide-index", str(args.slide_index)])
+            if args.input_pptx:
+                command.extend(["--input-pptx", str(args.input_pptx.resolve())])
+        if args.mode in ("quick", "trace"):
+            command.extend(["--mode", args.mode])
+            if speed is not None:
+                command.extend(["--max-cursor-cm-per-second", str(speed)])
+        run(*command)
+    result = {"ok": True, "base_name": base_name, "master_svg": str(master_svg)}
+    if args.mode == "anime":
+        video = job / f"{base_name}-anime.mp4"
+        run(str(scripts / "render_anime_playback.py"), "--input-svg", str(master_svg),
+            "--output-video", str(video))
+        result["mp4"] = str(video)
+    print(json.dumps(result, ensure_ascii=False, separators=(",", ":")))
     return 0
 
 

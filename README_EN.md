@@ -31,6 +31,16 @@ Choose a mode when asking Codex to replay an editable deck, or pass the flag to 
 
 Select Quick tracing for batch construction or Detailed tracing for up to 12 speed-limited contour pointers. Detailed tracing uses a 3 cm/s ceiling per cursor in the current Illustrator view. With an approved SVG, pass `--application ai --mode trace` to the selector. Use `--max-cursor-cm-per-second 2` for a lower limit. Windows Illustrator 2026 has been tested on the desktop. The macOS bridge is tested with mocks. [Illustrator playback guide](plugins/cell_su7/skills/cell_su7/references/illustrator-workflow.md)
 
+## Third presentation type — 动漫图画图
+
+Choose Anime drawing to show a pale draft, progressive ink, regional color, and a finished-art hold in an 18-second MP4. For a new image, complete Xiaomiao recognition and validate the Master SVG with restored text before presenting. Add `--application ppt` or `--application ai` when editable output is also needed.
+
+```bash
+python plugins/cell_su7/skills/cell_su7/scripts/run_cell_su7.py --input-svg master.svg --output-root output --mode anime
+```
+
+[Anime drawing playback guide](plugins/cell_su7/skills/cell_su7/references/anime-playback.md)
+
 Installation includes the required **cell_no_ai** dependency as a separate skill. Existing standalone installations are synchronized with the official main branch; changed files are backed up and credentials are preserved. For manual installation, copy both skill directories. Installing this dependency does not authorize paid processing: its live balance check and one-credit authorization remain required.
 
 Since 0.4.8, the workflow has no resolution-enhancement step. If the user approves cell_no_ai, download and verify its result, then use that image directly for path recognition. If the user declines, use the verified cleaned image directly without calling or charging cell_no_ai. Validate unchanged aspect ratio, layout and alignment. Keep the original text manifest and `source_canvas` coordinate system so restored labels remain aligned.
