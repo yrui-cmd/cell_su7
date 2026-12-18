@@ -24,7 +24,7 @@ ALLOWED_ATOMS = {"path", "rect", "circle", "ellipse", "line", "polyline", "polyg
 CONTAINERS = {"svg", "g", "a", "switch"}
 FORBIDDEN = {
     "image", "tspan", "textPath", "clipPath", "mask", "filter",
-    "linearGradient", "radialGradient", "pattern", "foreignObject", "script", "use",
+    "pattern", "foreignObject", "script", "use",
 }
 INHERITED_PRESENTATION = {
     "color", "fill", "fill-opacity", "fill-rule", "stroke", "stroke-opacity",
@@ -181,6 +181,7 @@ def parse_transform(value: str | None) -> Transform:
 
 
 def validate_tree(root: ET.Element) -> None:
+    from svg_gradients import safe_link
     for element in root.iter():
         name = local_name(element.tag)
         if name in FORBIDDEN:
@@ -188,11 +189,10 @@ def validate_tree(root: ET.Element) -> None:
         if name == "style" or element.get("class"):
             raise ValueError("Embedded or class-dependent CSS is unsupported; inline all presentation attributes")
         for attr_name, attr_value in element.attrib.items():
-            lowered = attr_value.lower()
             attr = local_name(attr_name)
             if attr in {"clip-path", "mask", "filter"} and attr_value not in {"", "none"}:
                 raise ValueError(f"Unsupported {attr} on {element.get('id', name)}")
-            if "url(" in lowered or (attr.endswith("href") and attr_value):
+            if not safe_link(name, attr, attr_value):
                 raise ValueError(f"Unsupported linked paint or resource on {element.get('id', name)}")
             if attr == "vector-effect" and attr_value not in {"", "none", "non-scaling-stroke"}:
                 raise ValueError("Unsupported vector-effect; expand it before cached playback")
@@ -350,16 +350,19 @@ def opacity_value(value: str | None, default: float = 1.0) -> float:
     if value is None:
         return default
     parsed = parse_number(value, default)
+    if parsed is not None and value.strip().endswith("%"):
+        parsed /= 100.
     return max(0.0, min(1.0, float(parsed if parsed is not None else default)))
 
 
-def paint_parts(presentation: dict[str, str], accumulated_opacity: float, stroke_scale: float) -> list[dict]:
+def paint_parts(presentation: dict[str, str], accumulated_opacity: float, stroke_scale: float, gradients=None) -> list[dict]:
     dash = presentation.get("stroke-dasharray", "none").strip().lower()
     if dash not in {"", "none"}:
         raise ValueError("Dashed strokes must be expanded to solid paths before cached playback")
     current_color = presentation.get("color", "black")
-    fill_color, fill_alpha = parse_color(presentation.get("fill", "black"), current_color)
-    stroke_color, stroke_alpha = parse_color(presentation.get("stroke", "none"), current_color)
+    gradients = gradients or {}
+    fill_color, fill_alpha = (gradients["fill"], 1.) if "fill" in gradients else parse_color(presentation.get("fill", "black"), current_color)
+    stroke_color, stroke_alpha = (gradients["stroke"], 1.) if "stroke" in gradients else parse_color(presentation.get("stroke", "none"), current_color)
     fill_opacity = accumulated_opacity * opacity_value(presentation.get("fill-opacity")) * fill_alpha
     stroke_opacity = accumulated_opacity * opacity_value(presentation.get("stroke-opacity")) * stroke_alpha
     filled = fill_color is not None and fill_opacity > 0
@@ -385,6 +388,9 @@ def paint_parts(presentation: dict[str, str], accumulated_opacity: float, stroke
             "strokeColor": stroke_color if use_stroke else None,
             "opacity": rounded(opacity * 100.0),
         })
+        for role in gradients:
+            if result[role + "Color"] is not None:
+                result[role + "Gradient"] = result.pop(role + "Color")
         return result
 
     if filled and stroked and abs(fill_opacity - stroke_opacity) <= 1e-9:
@@ -397,7 +403,7 @@ def paint_parts(presentation: dict[str, str], accumulated_opacity: float, stroke
     return result
 
 
-def parse_atom(element: ET.Element, transform: Transform, presentation: dict[str, str], opacity: float, index: int) -> dict | None:
+def parse_atom(element: ET.Element, transform: Transform, presentation: dict[str, str], opacity: float, index: int, gradients=None) -> dict | None:
     if local_name(element.tag) == "text":
         content = "".join(element.itertext())
         if not content:
@@ -441,13 +447,15 @@ def parse_atom(element: ET.Element, transform: Transform, presentation: dict[str
 
     determinant = transform.xx * transform.yy - transform.xy * transform.yx
     stroke_scale = math.sqrt(abs(determinant)) if determinant else 1.0
-    parts = paint_parts(presentation, opacity, stroke_scale)
+    path_data = element_path_data(element)
+    paints = gradients.paints(presentation, path_data, transform) if gradients else {}
+    parts = paint_parts(presentation, opacity, stroke_scale, paints)
     if not parts:
         return None
     recording = RecordingPen()
     transformed_pen = TransformPen(recording, transform)
     cubic_pen = Qu2CuPen(transformed_pen, max_err=0.001, all_cubic=True)
-    parse_path(element_path_data(element), cubic_pen)
+    parse_path(path_data, cubic_pen)
     subpaths = recording_to_subpaths(recording.value)
     complexity = sum(len(subpath["points"]) for subpath in subpaths)
     source_id = element.get("id") or f"source_atom_{index:06d}"
@@ -463,12 +471,14 @@ def parse_atom(element: ET.Element, transform: Transform, presentation: dict[str
 
 
 def collect_atoms(root: ET.Element) -> list[dict]:
+    from svg_gradients import GradientTable, TAGS
+    gradients = GradientTable(root, parse_canvas(root), parse_color, parse_style_attribute, parse_transform)
     atoms: list[dict] = []
 
     def walk(parent: ET.Element, inherited: dict[str, str], opacity: float, transform: Transform, hidden: bool) -> None:
         for child in list(parent):
             name = local_name(child.tag)
-            if name in {"title", "desc", "metadata", "defs"}:
+            if name in TAGS or name in {"title", "desc", "metadata", "defs"}:
                 continue
             local = local_presentation(child)
             child_presentation = dict(inherited)
@@ -481,7 +491,7 @@ def collect_atoms(root: ET.Element) -> list[dict]:
             child_transform = transform.transform(parse_transform(child.get("transform")))
             if name in ALLOWED_ATOMS:
                 if not child_hidden:
-                    atom = parse_atom(child, child_transform, child_presentation, child_opacity, len(atoms))
+                    atom = parse_atom(child, child_transform, child_presentation, child_opacity, len(atoms), gradients)
                     if atom is not None:
                         atoms.append(atom)
             elif name in CONTAINERS:

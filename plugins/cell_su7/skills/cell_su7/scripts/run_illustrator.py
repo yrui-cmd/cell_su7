@@ -41,6 +41,7 @@ def main():
     parser.add_argument('--output-root', required=True, type=Path)
     parser.add_argument('--job-name', default='shibielujing1')
     parser.add_argument('--dry-run', action='store_true')
+    parser.add_argument('--stop-file', type=Path, help='Live session cancellation flag')
     parser.add_argument('--mode', choices=['quick','trace'], help='Illustrator drawing mode')
     parser.add_argument('--max-cursor-cm-per-second', type=trace_speed)
     args = parser.parse_args()
@@ -54,11 +55,15 @@ def main():
     job = args.output_root.resolve() / args.job_name
     job.mkdir(parents=True, exist_ok=True)
     work = job / '.illustrator-cache'
+    if args.stop_file and args.stop_file.exists():
+        raise RuntimeError('Presentation stopped')
     if platform.system() == 'Windows' and not args.dry_run:
         command = ['powershell', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File',
                    str(scripts / 'run_cell_lct.ps1'), '-InputSvg', str(args.input_svg.resolve()),
                    '-WorkDir', str(work), '-OutputAi', str(job / (args.job_name + '.ai')),
                    '-OutputPng', str(job / (args.job_name + '.png'))]
+        if args.stop_file:
+            command.extend(['-StopFile', str(args.stop_file.resolve())])
         if speed is not None:
             command.extend(['-Mode', 'Trace', '-MaxCursorCmPerSecond', str(speed)])
         subprocess.run(command, check=True)
@@ -69,6 +74,9 @@ def main():
         return 0
     if platform.system() != 'Darwin':
         raise RuntimeError('Illustrator host requires Windows or macOS')
+    if args.stop_file:
+        subprocess.run(['osascript', '-e', 'if not (application id "' + BUNDLE + '" is running) then error "AI_DOCUMENT_REQUIRED"',
+                        '-e', 'tell application id "' + BUNDLE + '" to activate'], check=True)
     state_path = work / 'playback.json'
     if state.get('trace_in_progress') and speed is None:
         raise RuntimeError('Resume the incomplete Illustrator tracing job with --mode trace')
@@ -97,7 +105,7 @@ def main():
     if speed is not None:
         geometry_path = work / 'trace-geometry.json'
         write_trace(cache, geometry_path, mac_display_size())
-        cancel_path = work / f'trace-stop-{uuid.uuid4().hex}.flag'
+        cancel_path = args.stop_file or work / f'trace-stop-{uuid.uuid4().hex}.flag'
         state['trace_in_progress'] = True
         builder.write_json_atomic(state_path, state)
         print(f"ILLUSTRATOR_TRACE_READY|cancel_file={cancel_path}", flush=True)
@@ -125,6 +133,10 @@ def main():
             config = dict(operation='draw',batchJsonPath=str(payload),targetDocumentName=state['target_document'],
                           targetLayerName=state['target_layer'],rootGroupName=state['root_group_name'],batchGroupName=batch['group_name'],
                           placement='center',maxWidthFraction=.72,maxHeightFraction=.78,delayMs=0)
+            if args.stop_file:
+                if args.stop_file.exists():
+                    raise RuntimeError('Presentation stopped')
+                config.update(cancelFile=str(args.stop_file.resolve()), redrawEvery=4, delayMs=8)
             call(config)
             batch['completed'] = True
             builder.write_json_atomic(state_path, state)

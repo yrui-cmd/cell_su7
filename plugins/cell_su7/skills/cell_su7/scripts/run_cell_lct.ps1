@@ -29,6 +29,7 @@ param(
     [ValidateSet('Quick','Trace')][string]$Mode = 'Quick',
     [ValidateScript({ $_ -gt 0 -and $_ -le 3.0 })][double]$MaxCursorCmPerSecond = 3.0,
     [switch]$DryRun,
+    [string]$StopFile,
     [switch]$QuietExistingGroups
 )
 
@@ -317,13 +318,20 @@ try {
         throw 'AI_DOCUMENT_REQUIRED|Open the target Illustrator document yourself before drawing.'
     }
 
+    if ($StopFile) {
+        if (Test-Path -LiteralPath $StopFile) { throw 'Presentation stopped' }
+        $shell = New-Object -ComObject WScript.Shell
+        if (-not $shell.AppActivate([int]$illustratorWindow.Id)) {
+            throw 'Bring the Illustrator target document to the foreground and resume this job.'
+        }
+    }
     $targetDocumentName = [string]$illustrator.ActiveDocument.Name
     $existingGroups = @(Get-ExistingBatchGroups $illustrator $targetDocumentName)
     $lastCheckpoint = [DateTime]::UtcNow
     $hasCheckpoint = Test-Path -LiteralPath $OutputAi
     $continued = $false
 
-    if ($Mode -eq 'Trace') {
+    if ($Mode -eq 'Trace' -or $StopFile) {
         if (-not $TargetLayerName) { $TargetLayerName = [string]$illustrator.ActiveDocument.ActiveLayer.Name }
         if (($state.target_document -and $state.target_document -ne $targetDocumentName) -or
             ($state.target_layer -and $state.target_layer -ne $TargetLayerName)) {
@@ -331,6 +339,9 @@ try {
         }
         $state | Add-Member -NotePropertyName target_document -NotePropertyValue $targetDocumentName -Force
         $state | Add-Member -NotePropertyName target_layer -NotePropertyValue $TargetLayerName -Force
+        Save-State $state
+    }
+    if ($Mode -eq 'Trace') {
         $state | Add-Member -NotePropertyName trace_in_progress -NotePropertyValue $true -Force
         Save-State $state
         $traceGeometryPath = Join-Path $workPath 'trace-geometry.json'
@@ -338,6 +349,7 @@ try {
         & py -3 -X utf8 $tracePrep --cache $cachePath --output $traceGeometryPath --window-handle $illustratorWindow.MainWindowHandle.ToInt64()
         if ($LASTEXITCODE -ne 0) { throw 'Illustrator trace preparation failed' }
         $stopPath = Join-Path $workPath ('trace-stop-' + [guid]::NewGuid().ToString('N') + '.flag')
+        if ($StopFile) { $stopPath = $StopFile }
         $configuration = [ordered]@{
             operation = 'trace'
             targetDocumentName = $targetDocumentName
@@ -402,8 +414,14 @@ try {
                 delayMs = $DelayMs
                 targetLayerName = $TargetLayerName
             }
+            if ($StopFile) {
+                $configuration.cancelFile = $StopFile
+                $configuration.redrawEvery = 4
+                $configuration.delayMs = [Math]::Max($DelayMs, 8)
+            }
             $result = $null
             for ($sessionAttempt = 1; $sessionAttempt -le $InSessionRetryLimit; $sessionAttempt++) {
+                if ($StopFile -and (Test-Path -LiteralPath $StopFile)) { throw 'Presentation stopped' }
                 $batchState.attempts = [int]$batchState.attempts + 1
                 $batchState.last_error = $null
                 Save-State $state
@@ -432,6 +450,7 @@ try {
             $checkpointDue = -not $hasCheckpoint -or ([DateTime]::UtcNow - $lastCheckpoint).TotalSeconds -ge $CheckpointSeconds
             if ($checkpointDue) {
                 $targetDocumentName = Save-AiCheckpoint $illustrator $targetDocumentName
+                if ($StopFile) { $state.target_document = $targetDocumentName; Save-State $state }
                 $lastCheckpoint = [DateTime]::UtcNow
                 $hasCheckpoint = $true
             }
@@ -443,6 +462,7 @@ try {
     Normalize-RootStackAndRemoveOrphans $illustrator $targetDocumentName
     Assert-CompleteArtwork $illustrator $targetDocumentName
     $targetDocumentName = Save-AiCheckpoint $illustrator $targetDocumentName
+    if ($StopFile) { $state.target_document = $targetDocumentName; Save-State $state }
     Export-FinalPng $illustrator $targetDocumentName
     if ($Mode -eq 'Trace') {
         $state.target_document = $targetDocumentName

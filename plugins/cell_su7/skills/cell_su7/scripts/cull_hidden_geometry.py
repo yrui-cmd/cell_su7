@@ -57,7 +57,12 @@ def main():
             continue
         atom_signature = signature(atom)
         paints = atom.get("paintParts") or []
-        opaque = bool(paints) and all(part.get("opacity") == 100 for part in paints)
+        opaque = bool(paints) and all(
+            part.get("opacity") == 100 and all(
+                stop["alpha"] == 1 for key in ("fillGradient", "strokeGradient")
+                for stop in part.get(key, {}).get("stops", [])
+            ) for part in paints
+        )
         # Only adjacent opaque duplicates are redundant throughout playback.
         # A later repeated background may cover intervening shapes: deleting
         # its first occurrence delays the background; deleting its last changes

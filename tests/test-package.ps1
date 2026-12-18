@@ -37,6 +37,8 @@ $required = @(
     'plugins\cell_su7\skills\cell_su7\scripts\configure_runtime.py',
     'plugins\cell_su7\skills\cell_su7\scripts\xiaomiao.ps1',
     'plugins\cell_su7\skills\cell_su7\scripts\gradient_tracing.py',
+    'plugins\cell_su7\skills\cell_su7\scripts\present_recognition.py',
+    'plugins\cell_su7\skills\cell_su7\scripts\svg_gradients.py',
     'plugins\cell_su7\skills\cell_su7\scripts\xiaomiao.py'
 )
 foreach ($relative in $required) {
@@ -47,7 +49,7 @@ foreach ($forbidden in @('FROZEN-MANIFEST.json', 'update-frozen-manifest.ps1')) 
 }
 
 $plugin = Get-Content -LiteralPath (Join-Path $pluginRoot '.codex-plugin\plugin.json') -Raw -Encoding UTF8 | ConvertFrom-Json
-if ($plugin.name -ne 'cell_su7' -or $plugin.version -ne '0.4.15' -or $plugin.skills -ne './skills/' -or $plugin.license -ne 'MIT') { throw 'Plugin identity is invalid.' }
+if ($plugin.name -ne 'cell_su7' -or $plugin.version -ne '0.4.16' -or $plugin.skills -ne './skills/' -or $plugin.license -ne 'MIT') { throw 'Plugin identity is invalid.' }
 if ($plugin.interface.displayName -ne 'cell_su7' -or $plugin.author.name -ne 'yrui-cmd') { throw 'Plugin display identity is invalid.' }
 if (Test-Path -LiteralPath (Join-Path $repoRoot '.agents\plugins\marketplace.json')) { throw 'Marketplace metadata must not be included.' }
 
@@ -96,7 +98,7 @@ try {
     $installed = Join-Path $installRoot 'cell_su7\SKILL.md'
     if (-not (Test-Path -LiteralPath $installed -PathType Leaf)) { throw 'Install smoke test failed.' }
     if ((Get-Item -LiteralPath (Split-Path -Parent $installed)).LinkType) { throw 'Public installer created a link instead of a copy.' }
-    foreach ($relative in @('scripts\gradient_tracing.py', 'scripts\run_ppt_path_playback.ps1', 'scripts\prepare_path_playback.py', 'scripts\ppt_swarm_playback.py', 'scripts\cursor_overlay.py', 'scripts\path_trace.py', 'scripts\path_speed.py', 'scripts\cell_lct_trace.jsx', 'scripts\prepare_illustrator_trace.py', 'scripts\render_anime_playback.py', 'references\anime-playback.md', 'requirements-anime.txt')) {
+    foreach ($relative in @('scripts\gradient_tracing.py', 'scripts\present_recognition.py', 'scripts\svg_gradients.py', 'scripts\run_ppt_path_playback.ps1', 'scripts\prepare_path_playback.py', 'scripts\ppt_swarm_playback.py', 'scripts\cursor_overlay.py', 'scripts\path_trace.py', 'scripts\path_speed.py', 'scripts\cell_lct_trace.jsx', 'scripts\prepare_illustrator_trace.py', 'scripts\render_anime_playback.py', 'references\anime-playback.md', 'requirements-anime.txt')) {
         $sourceFile=Join-Path $skillRoot $relative
         $installedFile=Join-Path (Split-Path -Parent $installed) $relative
         if (-not (Test-Path -LiteralPath $installedFile -PathType Leaf) -or (Get-FileHash -LiteralPath $sourceFile).Hash -ne (Get-FileHash -LiteralPath $installedFile).Hash) { throw "Installed playback helper differs: $relative" }

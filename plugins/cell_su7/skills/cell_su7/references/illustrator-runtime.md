@@ -42,7 +42,7 @@ Designed for editable scientific figures and flat vector illustrations containin
 The runtime intentionally refuses:
 
 - Clipped groups.
-- Gradient, pattern, or spot colors.
+- Gradient colors imported through the legacy route, patterns, or spot colors. The cached SVG runtime supports local linear and concentric radial gradients.
 - Raster images, meshes, live effects, symbols, or unsupported imported item types.
 
 Pre-expand or simplify these features in a source copy before rerunning. Never flatten the target artwork to hide a compatibility problem.

@@ -23,6 +23,6 @@ PowerPoint file generation does not need PowerPoint running. To append to a save
 
 ## Geometry and speed
 
-Keep compound contours together, source order unchanged, and native editable text. PPT is written once; Illustrator is redrawn once per 20–50-object batch. Do not use a white-cover workaround or split a failed compound into filled child shapes. Arbitrary masks, gradients, non-canvas clips and even-odd PPT fills require preprocessing or explicit rejection.
+Keep compound contours together, source order unchanged, and native editable text. Prepare PPT once and use an isolated editor copy for playback. Illustrator uses 20–50-object batches with more frequent redraws during live sessions. Do not use a white-cover workaround or split a failed compound into filled child shapes. The cached SVG routes preserve common local linear and concentric radial gradients with individual stop opacity. PowerPoint approximates radial extents using its native circle gradient. Inspect the actual result. Complex paint servers, arbitrary masks, non-canvas clips and even-odd PPT fills may require preprocessing on an approved copy or explicit rejection.
 
 AppleScript uses Illustrator's `do javascript` command on a JSX file. Reference: [Adobe-hosted scripting example](https://community.adobe.com/questions-652/how-to-pass-arguments-from-applescript-to-javascript-jsx-illustrator-extendscript-809731). Runtime availability must still be checked on the destination Mac.

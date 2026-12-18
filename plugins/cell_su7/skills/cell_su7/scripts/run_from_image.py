@@ -40,7 +40,8 @@ def main() -> int:
     if args.input_pptx and application != "ppt":
         parser.error("--input-pptx requires the PowerPoint backend")
     try:
-        speed = playback_speed(application, args.mode, args.max_cursor_cm_per_second)
+        speed = playback_speed(application, args.mode, args.max_cursor_cm_per_second,
+                               gradient_tracing=args.gradient_tracing)
     except ValueError as error:
         parser.error(str(error))
     scripts = Path(__file__).resolve().parent
@@ -49,7 +50,24 @@ def main() -> int:
         [sys.executable, str(allocator), "--root", str(args.output_root.resolve())], text=True
     ).strip().splitlines()[-1]
     job = args.output_root.resolve() / base_name
-    job.mkdir(parents=True, exist_ok=args.mode != "anime")
+    job.mkdir(parents=True, exist_ok=args.mode != "anime" and not args.gradient_tracing)
+    if args.gradient_tracing:
+        from receive_and_wake import prepare, worker
+        from present_recognition import present
+        # Bind the intended host and mode before upload, even on a foreground timeout.
+        prepare(job, thread_id=None, application=application, image=args.input_image,
+                text_manifest=args.text_manifest, gradient_tracing=True, foreground=True,
+                approve_high_cost=args.approve_high_cost, mode=args.mode,
+                max_cursor_cm_per_second=speed, input_pptx=args.input_pptx, slide_index=args.slide_index)
+        state = worker(job, resume_foreground=True)
+        if state["status"] != "ready":
+            raise SystemExit(f"Recognition {state['status']}. Keep the original job in {job}")
+        from vectorize_xiaomiao import balance_message
+        print(balance_message(state.get("credits_left")), file=sys.stderr)
+        result = present(job)
+        print(json.dumps(result, ensure_ascii=False, separators=(",", ":")))
+        return 0
+
     if args.text_manifest:
         recorded_manifest = job / "text-manifest.json"
         shutil.copyfile(args.text_manifest.resolve(), recorded_manifest)
@@ -66,8 +84,6 @@ def main() -> int:
         ]
         if args.approve_high_cost:
             vector_command.append("-ApproveHighCost")
-        if args.gradient_tracing:
-            vector_command.append("-GradientTracing")
         subprocess.run(vector_command, check=True)
     else:
         vector_command = [
@@ -77,8 +93,6 @@ def main() -> int:
         ]
         if args.approve_high_cost:
             vector_command.append("--approve-high-cost")
-        if args.gradient_tracing:
-            vector_command.append("--gradient-tracing")
         run(*vector_command)
     if args.text_manifest:
         run(str(scripts / "merge_live_text.py"), "--input-svg", str(raw_svg),

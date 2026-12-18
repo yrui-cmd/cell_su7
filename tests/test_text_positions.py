@@ -1,12 +1,15 @@
 """Coordinate, anchor and rotation regressions independent of image generation."""
 import importlib.util
 import math
+import sys
 from pathlib import Path
 import xml.etree.ElementTree as ET
 from pptx import Presentation
 from pptx.enum.text import PP_ALIGN
 
 SCRIPTS = Path(__file__).resolve().parents[1] / 'plugins/cell_su7/skills/cell_su7/scripts'
+sys.path.insert(0, str(SCRIPTS))
+
 def load(name):
     spec = importlib.util.spec_from_file_location(name, SCRIPTS / f'{name}.py')
     module = importlib.util.module_from_spec(spec)

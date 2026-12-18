@@ -35,6 +35,11 @@ The third choice applies at presentation time. For a new raster image, finish th
 
 仅在客户明确选用并确认本次图片范围和费用后，按 [接收说明](references/python-return.md) 启用。每张识别总价 5 额度，单独选择的去水印另计。普通识别授权、去水印授权和展示方式选择均不授权升级。只切换图片识别接口，保留原文字处理和三种展示方式。
 
+**渐变描摹回传后要现场绘制。** 拿到 SVG、生成 PPTX 或导出预览均不能当作演示完成。前台图片入口会自动继续。后台任务回到原聊天后，核对本单回执、原始 SVG 和用户有无叫停，再按[接续流程](references/python-return.md)执行 `ack`。它会恢复可编辑文字、核验 Master SVG，并按已选应用和方式自动演示一次。确认演示结束后再交付，不额外收费。
+
+- 没选展示方式时用快速描摹。已选细节描摹时沿用原限速，每个鼠标最多 3 厘米/秒。Windows PowerPoint 用独立副本全屏前置，12 个鼠标按顺序分段绘制，完成各自任务后消失。Illustrator 在已打开的目标文档里前置绘制。明确选了动漫图画图时按第三种方式生成并播放 MP4。
+- 仅用户明确只要文件时跳过演示。用户叫停时立刻停止。桌面不可用、未取得前台焦点或演示中断时，保留文件并说明尚未演示完成，从原任务继续，不换应用、不重新识别、不重复扣费。
+
 ## Python result return (no scheduled tasks)
 
 For remote recognition, follow [references/python-return.md](references/python-return.md). Use the background Python receiver to save the original job ID, download and validate the actual SVG, then wake the same chat once through the live desktop bridge. Do not create Codex automations/heartbeats, cron jobs, Windows scheduled tasks or repeated assistant polling. Resume drawing in the original chat only after verified receipt; never resubmit to recover a download or wake failure. This changes waiting/return only, not the image-cleanup, optional no-ai choice, credits, or drawing backend. Existing stopped jobs remain stopped.

@@ -59,6 +59,62 @@ def map_point(point, scale, offset_x, offset_y, view_x, view_y):
     )
 
 
+def clipped_stops(stops):
+    """Clip a projected gradient to the shape without shifting its colors."""
+    def sample(position):
+        if position <= stops[0][0]:
+            return (position, *stops[0][1:])
+        for (left, a, alpha), (right, b, beta) in zip(stops, stops[1:]):
+            if left < position <= right:
+                t = (position - left) / (right - left)
+                return (position, [round(x + t * (y - x)) for x, y in zip(a, b)], alpha + t * (beta - alpha))
+        return (position, *stops[-1][1:])
+
+    visible = [stop for stop in stops if 0 <= stop[0] <= 1]
+    if not visible or visible[0][0] > 0:
+        visible.insert(0, sample(0))
+    if visible[-1][0] < 1:
+        visible.append(sample(1))
+    return visible
+
+
+def paint_xml(paint, role, transform, bounds):
+    gradient = paint.get(role + "Gradient")
+    opacity = paint.get("opacity", 100)
+    if not gradient:
+        return (f'<a:solidFill><a:srgbClr val="{rgb_hex(paint[role + "Color"])}">'
+                f'{alpha_xml(opacity)}</a:srgbClr></a:solidFill>')
+    left, top, width, height = bounds
+    x, y = map_point(gradient["origin"], *transform)
+    dx, dy = (value * transform[0] for value in gradient["axis"])
+    if gradient["kind"] == "linear":
+        length = math.hypot(dx, dy)
+        ux, uy = dx / length, dy / length
+        start = (x - left) * ux + (y - top) * uy - min(0, width * ux) - min(0, height * uy)
+        span = abs(width * ux) + abs(height * uy)
+        angle = round(math.degrees(math.atan2(uy, ux)) * 60000) % 21600000
+        geometry = f'<a:lin ang="{angle}" scaled="0"/>'
+        origin, slope = start / span, length / span
+    else:
+        # PowerPoint measures a circle from its center to the farthest corner.
+        cx, cy = (x - left) / width, (y - top) / height
+        l, t = round(cx * 100000), round(cy * 100000)
+        geometry = (f'<a:path path="circle"><a:fillToRect l="{l}" t="{t}" '
+                    f'r="{100000 - l}" b="{100000 - t}"/></a:path>')
+        cross_x, cross_y = (value * transform[0] for value in gradient["cross"])
+        rx, ry = math.hypot(dx, cross_x), math.hypot(dy, cross_y)
+        corner = math.hypot(max(cx, 1 - cx), max(cy, 1 - cy))
+        origin, slope = 0., math.sqrt((rx / width) * (ry / height)) / corner
+    projected = [(origin + slope * stop["offset"], stop["color"], stop["alpha"])
+                 for stop in gradient["stops"]]
+    values = "".join(
+        f'<a:gs pos="{round(pos * 100000)}"><a:srgbClr val="{rgb_hex(color)}">'
+        f'{alpha_xml(opacity * alpha)}</a:srgbClr></a:gs>'
+        for pos, color, alpha in clipped_stops(projected)
+    )
+    return f'<a:gradFill rotWithShape="1"><a:gsLst>{values}</a:gsLst>{geometry}</a:gradFill>'
+
+
 def add_freeform(slide, subpath, paint, name, shape_id, transform):
     scale, offset_x, offset_y, view_x, view_y = transform
     source_paths = subpath.get("subpaths") or [subpath]
@@ -111,19 +167,14 @@ def add_freeform(slide, subpath, paint, name, shape_id, transform):
                 )
             commands.append("<a:close/>")
 
+    bounds = (min_x, min_y, width, height)
     fill = "<a:noFill/>"
-    if paint.get("filled") and any(source.get("closed") for source, _ in mapped_paths):
-        fill = (
-            f'<a:solidFill><a:srgbClr val="{rgb_hex(paint.get("fillColor"))}">'
-            f'{alpha_xml(paint.get("opacity", 100))}</a:srgbClr></a:solidFill>'
-        )
+    if paint.get("filled") and (paint.get("fillGradient") or any(source.get("closed") for source, _ in mapped_paths)):
+        fill = paint_xml(paint, "fill", transform, bounds)
     line = '<a:ln><a:noFill/></a:ln>'
     if paint.get("stroked"):
         weight = max(3175, round(float(paint.get("strokeWidth", 1)) * scale * EMU_PER_PT))
-        line = (
-            f'<a:ln w="{weight}"><a:solidFill><a:srgbClr val="{rgb_hex(paint.get("strokeColor"))}">'
-            f'{alpha_xml(paint.get("opacity", 100))}</a:srgbClr></a:solidFill></a:ln>'
-        )
+        line = f'<a:ln w="{weight}">{paint_xml(paint, "stroke", transform, bounds)}</a:ln>'
     off_x, off_y = round(min_x * EMU_PER_PT), round(min_y * EMU_PER_PT)
     ext_x, ext_y = max(1, round(width * EMU_PER_PT)), max(1, round(height * EMU_PER_PT))
     xml = f'''<p:sp {nsdecls("a", "p")}>

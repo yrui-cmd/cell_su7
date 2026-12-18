@@ -18,7 +18,9 @@ python scripts/run_cell_su7.py --input-image 已核验图片.png --text-manifest
 
 仅对已明确选用并确认每张 5 额度的渐变描摹任务，给图片入口追加 `--gradient-tracing --approve-high-cost`，PowerShell 对应 `-GradientTracing -ApproveHighCost`。图片仅提交到 `POST /api/hd-images`，客户确认前不探测高清队列、不上传。不要在客户菜单或报价里展示接口。按已授权范围逐张处理，不并行试单，不自动重提或切换接口。此开关不用于已有 SVG 或重播。
 
-后台从原目录恢复。前台中断后用原输入和同一输出路径恢复 `vectorize_xiaomiao.py`，核对旁边 `.recognition` 目录的原回执，禁止另开新单。保留原始 SVG 和 Master SVG。若原生绘图器不支持返回的渐变填充，先交付已核验的 SVG 并说明导出限制，不擅自改纯色、栅格化或重新收费识别。
+渐变任务在提交前就保存应用和展示方式。PowerPoint 和 Illustrator 都可用 `--mode quick` 或 `--mode trace`，细节描摹默认限速 3 厘米/秒，也可用 `--max-cursor-cm-per-second` 调低。未指定时使用快速描摹。前台主入口在同一个任务目录接收并直接启动现场演示。旧版低层 `vectorize_xiaomiao.py` 只负责接收，原回执在输出 SVG 旁的 `.recognition` 目录，使用原输入和同一输出路径恢复，取得结果后继续现场绘制。
+
+保留原始 SVG 和 Master SVG。原生绘制支持常见的本图内线性渐变、同心径向渐变以及色标透明度。遇到不支持的填充时保留本单原件，说明具体限制和未完成的演示。可以在副本上做必要补描并复核，禁止擅自改纯色、栅格化或重新收费识别。
 
 入口先只读检查桌面通道，再保存输入副本、清单、原对话及提交状态，随后只提交一次，记录真实 `image_id`。网络超时导致上传回执未知时停在 `submit_unknown`，先核对原请求，不再次上传。返回任务目录后结束等待轮次；由 Python 接收，不让助手或其他代理继续轮询。
 
@@ -44,6 +46,16 @@ python scripts/receive_and_wake.py start --job-dir 原任务接收目录 --image
 ```text
 python scripts/receive_and_wake.py ack --job-dir 原目录 --thread-id 原对话ID --nonce 接续标记
 ```
+
+### 渐变描摹回传后的现场绘制
+
+- 后台进程只收件和通知。收到接续消息后，先核对原聊天与任务，再检查是否叫停。正常执行上面的 `ack` 会调用 `present_recognition.py`，按保存的文字清单恢复文字，检查 Master SVG 并启动现场演示。前台主入口已自动执行同一流程。不要再启动第二次。
+- Windows PowerPoint 先生成可编辑成稿，再在新副本中用 `ppt_swarm_playback.py` 全屏前置演示。快速描摹对应 `drag`，细节描摹对应 `trace`。失焦会暂停，必要时根据 `window-ready.json` 将确切的演示窗口前置。已有多页文件只演示新画的内容。交付原生可编辑成稿，勿把空白的初始副本当成品。
+- Illustrator 必须先有已打开的目标文档。用原文档和图层继续原生绘制，检查 AI 和 PNG。选动漫图画图时从 Master 生成 MP4，通过 ffplay 全屏播放。仅选视频时不另开编辑器。
+- 检查 `presentation.json` 的 `status`。只有 `completed` 表示本次演示完成。若窗口不可用或中断，说明实际进度，保留成稿。具备演示条件后执行 `python scripts/receive_and_wake.py resume --job-dir 原目录 --thread-id 原对话ID`。它复用已校验结果，已完成的回执不会触发重复演示。明确要求重播时按相应应用的复播流程使用原成稿。
+- 用户明确只要文件时才给 `ack` 加 `--file-only`，再按所选格式交付。若用户叫停，执行 `stop`，等待用户要求继续。任何时候都不得为演示或重播新建识别订单。
+
+### 普通任务或明确只交付文件
 
 有 `text-manifest.json` 时，用 `merge_live_text.py` 将文字恢复到新的 Master SVG，保留下载原件。继续核验 Master SVG，再按已选后端保存可编辑文件。Illustrator 细节描摹沿用记录的限速。`drawing_mode` 为 `anime` 时，按 [动漫图画图流程](anime-playback.md) 用完成的 Master SVG 生成 MP4。所有接续和重播都复用本单收到的路径。用户要求停止时，执行 `stop --job-dir 原目录 --thread-id 原对话ID`，等用户明确要求后才 `resume`。
 

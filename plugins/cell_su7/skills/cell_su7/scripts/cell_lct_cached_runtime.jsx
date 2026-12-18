@@ -180,14 +180,60 @@
     destination.closed = pathData.closed || closeRepeatedEndpoint;
   }
 
-  function writeAppearance(style, destination, scale) {
+  // Reuse stop definitions within the drawing call. Placement remains per path.
+  var nativeGradients = {};
+  function nativePaint(rgb, data, viewBox, scale, left, top) {
+    if (!data) return rgbColor(rgb);
+    var key = data.kind, i, entry, stop;
+    for (i = 0; i < data.stops.length; i += 1) {
+      entry = data.stops[i];
+      key += "|" + entry.offset + ":" + entry.color.join(",") + ":" + entry.alpha;
+    }
+    var definition = nativeGradients[key];
+    if (!definition) {
+      if (app.activeDocument.name !== config.targetDocumentName) {
+        throw new Error("Switch to the original Illustrator document before drawing gradients");
+      }
+      definition = app.activeDocument.gradients.add();
+      try {
+        definition.type = data.kind === "linear" ? GradientType.LINEAR : GradientType.RADIAL;
+        var first = definition.gradientStops[0], last = definition.gradientStops[1];
+        for (i = 0; i < data.stops.length; i += 1) {
+          entry = data.stops[i];
+          stop = i === 0 ? first : (i === data.stops.length - 1 ? last : definition.gradientStops.add());
+          stop.rampPoint = entry.offset * 100;
+          stop.color = rgbColor(entry.color);
+          stop.opacity = entry.alpha * 100;
+        }
+      } catch (gradientError) {
+        try { definition.remove(); } catch (cleanupError) {}
+        throw gradientError;
+      }
+      nativeGradients[key] = definition;
+    }
+    var paint = new GradientColor();
+    paint.gradient = definition;
+    var axis = data.axis, length = Math.sqrt(axis[0] * axis[0] + axis[1] * axis[1]);
+    if (length <= 0) throw new Error("Degenerate gradient axis");
+    var matrix = app.getIdentityMatrix();
+    matrix.mValueA = axis[0] / length;
+    matrix.mValueB = -axis[1] / length;
+    matrix.mValueC = data.cross ? -data.cross[0] / length : -matrix.mValueB;
+    matrix.mValueD = data.cross ? data.cross[1] / length : matrix.mValueA;
+    paint.origin = mapPoint(data.origin, viewBox, scale, left, top);
+    paint.length = length * scale;
+    paint.matrix = matrix;
+    return paint;
+  }
+
+  function writeAppearance(style, destination, scale, viewBox, originLeft, originTop) {
     destination.opacity = style.opacity;
     destination.evenodd = style.fillRule === "evenodd";
     destination.filled = style.filled;
-    if (style.filled) destination.fillColor = rgbColor(style.fillColor);
+    if (style.filled) destination.fillColor = nativePaint(style.fillColor, style.fillGradient, viewBox, scale, originLeft, originTop);
     destination.stroked = style.stroked;
     if (style.stroked) {
-      destination.strokeColor = rgbColor(style.strokeColor);
+      destination.strokeColor = nativePaint(style.strokeColor, style.strokeGradient, viewBox, scale, originLeft, originTop);
       destination.strokeWidth = style.strokeWidth * (style.nonScalingStroke ? 1 : scale);
       if (style.strokeCap === "round") destination.strokeCap = StrokeCap.ROUNDENDCAP;
       else if (style.strokeCap === "square") destination.strokeCap = StrokeCap.PROJECTINGENDCAP;
@@ -260,7 +306,7 @@
       created = parent.pathItems.add();
       try {
         writeGeometry(atom.subpaths[0], created, viewBox, scale, originLeft, originTop);
-        writeAppearance(style, created, scale);
+        writeAppearance(style, created, scale, viewBox, originLeft, originTop);
         created.zOrder(ZOrderMethod.BRINGTOFRONT);
         return created;
       } catch (directGroupError) {
@@ -273,7 +319,7 @@
       created = stagingLayer.pathItems.add();
       try {
         writeGeometry(atom.subpaths[0], created, viewBox, scale, originLeft, originTop);
-        writeAppearance(style, created, scale);
+        writeAppearance(style, created, scale, viewBox, originLeft, originTop);
         created.move(parent, ElementPlacement.PLACEATEND);
         created.zOrder(ZOrderMethod.BRINGTOFRONT);
         return created;
@@ -283,7 +329,7 @@
         try {
           var retryMode = atom.subpaths[0].points.length <= 10 ? "incremental" : "entire";
           writeGeometry(atom.subpaths[0], created, viewBox, scale, originLeft, originTop, retryMode);
-          writeAppearance(style, created, scale);
+          writeAppearance(style, created, scale, viewBox, originLeft, originTop);
           created.move(parent, ElementPlacement.PLACEATEND);
           created.zOrder(ZOrderMethod.BRINGTOFRONT);
           return created;
@@ -297,7 +343,7 @@
           try {
             var singleFallbackPath = stagingLayer.pathItems.add();
             writeGeometry(atom.subpaths[0], singleFallbackPath, viewBox, scale, originLeft, originTop, "incremental");
-            writeAppearance(style, singleFallbackPath, scale);
+            writeAppearance(style, singleFallbackPath, scale, viewBox, originLeft, originTop);
             singleFallbackPath.move(singleFallbackGroup, ElementPlacement.PLACEATEND);
             singleFallbackGroup.move(parent, ElementPlacement.PLACEATEND);
             singleFallbackGroup.zOrder(ZOrderMethod.BRINGTOFRONT);
@@ -313,7 +359,7 @@
             try {
               var entireFallbackPath = stagingLayer.pathItems.add();
               writeGeometry(atom.subpaths[0], entireFallbackPath, viewBox, scale, originLeft, originTop, "entire");
-              writeAppearance(style, entireFallbackPath, scale);
+              writeAppearance(style, entireFallbackPath, scale, viewBox, originLeft, originTop);
               entireFallbackPath.move(entireFallbackGroup, ElementPlacement.PLACEATEND);
               entireFallbackGroup.move(parent, ElementPlacement.PLACEATEND);
               entireFallbackGroup.zOrder(ZOrderMethod.BRINGTOFRONT);
@@ -356,7 +402,7 @@
         pendingAppearance.push(child);
       }
       for (index = 0; index < pendingAppearance.length; index += 1) {
-        writeAppearance(style, pendingAppearance[index], scale);
+        writeAppearance(style, pendingAppearance[index], scale, viewBox, originLeft, originTop);
       }
       created.move(parent, ElementPlacement.PLACEATEND);
       created.zOrder(ZOrderMethod.BRINGTOFRONT);
@@ -422,7 +468,9 @@
     var createdCount = 0;
     var skippedCount = 0;
 
+    var stop = config.cancelFile ? new File(config.cancelFile) : null;
     for (var atomIndex = 0; atomIndex < payload.atoms.length; atomIndex += 1) {
+      if (stop && stop.exists) return "PARTIAL|Presentation stopped";
       var atom = payload.atoms[atomIndex];
       if (atomIsComplete(batchGroup, atom)) {
         skippedCount += 1;

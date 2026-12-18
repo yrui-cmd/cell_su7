@@ -97,10 +97,10 @@ def probe(thread_id):
 
 def prepare(root, *, thread_id, application, image=None, image_id=None, text_manifest=None,
             credits=1, approve_high_cost=False, authorize_wake=False, call=api,
-            mode=None, max_cursor_cm_per_second=None, gradient_tracing=False, foreground=False):
+            mode=None, max_cursor_cm_per_second=None, gradient_tracing=False, foreground=False,
+            input_pptx=None, slide_index=0):
     from path_speed import playback_speed
 
-    speed = playback_speed(application, mode, max_cursor_cm_per_second)
     root = Path(root).resolve()
     if foreground:
         if not gradient_tracing or authorize_wake or thread_id is not None:
@@ -111,6 +111,8 @@ def prepare(root, *, thread_id, application, image=None, image_id=None, text_man
         thread_id = str(uuid.UUID(thread_id))
     if image_id and image_id.startswith('hdimg_'):
         gradient_tracing = True
+    speed = playback_speed(application, mode, max_cursor_cm_per_second,
+                           gradient_tracing=gradient_tracing)
     if gradient_tracing:
         import gradient_tracing as hd
         if image_id and not hd.JOB_ID.fullmatch(image_id):
@@ -145,6 +147,11 @@ def prepare(root, *, thread_id, application, image=None, image_id=None, text_man
                  'nonce':uuid.uuid4().hex,
                  'status':'waiting' if image_id else 'submitting', 'created_at':time.time(),
                  'output_svg':str(root/'received-vector.svg'), 'estimated_credits':credits}
+        if input_pptx:
+            if application != 'ppt' or not foreground:
+                raise ValueError('An input deck requires a foreground PowerPoint job')
+            deck = Path(input_pptx).resolve()
+            state.update(input_pptx=str(deck), input_pptx_sha256=digest(deck), slide_index=slide_index)
         if mode is not None:
             state['drawing_mode'] = mode
         if speed is not None:
@@ -260,13 +267,20 @@ def wake(root, state, bridge_factory=bridge_for):
             return False
         if (Path(root)/'stop.request').exists():
             return False
+        next_step = (
+            "本单渐变描摹需要现场绘制。先核对用户是否已停止或明确只要文件。"
+            "正常运行 ack 会自动恢复文字、校验 Master SVG 并启动所选现场演示，等演示结束再交付。"
+            "仅收到 SVG、生成文件或已读回执均不代表演示完成。中断后仅续演本单，不重新识别。"
+            if state.get('gradient_tracing') else
+            "若有 text-manifest，先恢复可编辑文字并校验 Master SVG。"
+            "按已选后端和展示方式交付。drawing_mode 为 anime 时，用核验后的 Master SVG 生成动漫图画图 MP4。"
+        )
         prompt = (f"cell_su7 的 Python 接收器已收到并校验原任务 {state['image_id']} 的矢量结果。\n"
                   f"任务目录：{Path(root).resolve()}\n接续标记：{state['nonce']}\n"
                   f"先按 {SCRIPTS.parent/'SKILL.md'} 的原对话接续规则处理。"
                   "读取 receive-state.json，核对原对话、任务编号、SVG摘要，并运行 receive_and_wake.py ack。"
                   "普通和渐变都必须使用本单小描结果，保留原件，可在副本上补描，不得直接本地代做。"
-                  "若有 text-manifest，先恢复可编辑文字并校验 Master SVG。"
-                  "按已选后端和展示方式交付。drawing_mode 为 anime 时，用核验后的 Master SVG 生成动漫图画图 MP4。"
+                  f"{next_step}"
                   "只使用已收到的结果，不重新上传、不重复去水印、不重复扣费、不创建定时任务。"
                   "如果用户后来要求停止，保留结果并停止绘图。")
         state.update(wake_state='sending', status='wake_sending')
@@ -353,7 +367,9 @@ def main():
     p.add_argument('--gradient-tracing', action='store_true', help=argparse.SUPPRESS)
     p.add_argument('--authorize-wake',action='store_true')
     p.add_argument('--nonce')
+    p.add_argument('--file-only', action='store_true', help='Acknowledge only when the user explicitly declined playback')
     a=p.parse_args()
+    if a.file_only and a.action != 'ack': p.error('--file-only requires ack')
     if a.action=='probe':
         result=probe(a.thread_id)
     else:
@@ -375,8 +391,11 @@ def main():
             result=worker(root)
         else:
             result=read(root)
-            if a.action!='status' and a.thread_id!=result['thread_id']:
+            if (a.action!='status' and result.get('wake_state') != 'disabled'
+                    and a.thread_id!=result['thread_id']):
                 raise ValueError('Only the original chat may control this receiver')
+            if a.action=='status' and (root/'presentation.json').is_file():
+                result['presentation'] = json.loads((root/'presentation.json').read_text(encoding='utf-8'))
             if a.action=='stop':
                 (root/'stop.request').write_text('User stopped this job',encoding='utf-8')
                 result={'stop_requested':True,'image_id':result['image_id']}
@@ -387,14 +406,38 @@ def main():
                     raise ValueError('Reconcile existing wake message before resume')
                 (root/'stop.request').unlink(missing_ok=True)
                 result['status']='ready' if result.get('svg_sha256') else 'waiting'
-                save(root,result);result={**result,'receiver_pid':launch(root)}
+                save(root,result)
+                foreground = result['wake_state'] == 'disabled' and (
+                    result.get('application') or result.get('drawing_mode') == 'anime')
+                acknowledged = result.get('svg_sha256') and (root/'wake-received.json').exists()
+                if (result.get('gradient_tracing') and (foreground or acknowledged)
+                        and not (root/'file-only.request').exists()):
+                    from present_recognition import present
+                    if not result.get('svg_sha256'):
+                        result = worker(root, resume_foreground=True)
+                    if result.get('svg_sha256'):
+                        result = present(root, thread_id=a.thread_id)
+                else:
+                    result={**result,'receiver_pid':launch(root)}
             elif a.action=='ack':
                 if not a.nonce or a.nonce!=result['nonce']:
                     raise ValueError('Wrong continuation nonce')
+                if (root/'stop.request').exists() or result.get('status') == 'stopped':
+                    raise ValueError('Stopped. Keep the existing job.')
+                if not result.get('wake_authorized') or not a.thread_id:
+                    raise ValueError('Original chat authorization required')
+                if result.get('remote_status') != 'completed' or not result.get('image_id'):
+                    raise ValueError('No completed Xiaomiao receipt')
                 if digest(result['output_svg'])!=result.get('svg_sha256'):
                     raise ValueError('Received SVG hash mismatch')
                 (root/'wake-received.json').write_text(json.dumps({'nonce':a.nonce,'thread_id':a.thread_id}),encoding='utf-8')
-                result={'acknowledged':True,'image_id':result['image_id']}
+                reply={'acknowledged':True,'image_id':result['image_id']}
+                if a.file_only:
+                    (root/'file-only.request').write_text('Playback declined', encoding='utf-8')
+                if result.get('gradient_tracing') and not (root/'file-only.request').exists():
+                    from present_recognition import present
+                    reply['presentation'] = present(root, thread_id=a.thread_id)
+                result=reply
     print(json.dumps(result,ensure_ascii=False,indent=2))
 
 

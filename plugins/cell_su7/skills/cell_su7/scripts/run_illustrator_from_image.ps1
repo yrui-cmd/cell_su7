@@ -112,6 +112,7 @@ $arguments = @{
     MaxBatchSize = $MaxBatchSize
 }
 if ($DryRun) { $arguments.DryRun = $true }
+elseif ($GradientTracing) { $arguments.StopFile = Join-Path ($rawSvg + '.recognition') 'stop.request' }
 if ($Mode -eq 'Trace') {
     $arguments.Mode = $Mode
     $arguments.MaxCursorCmPerSecond = $MaxCursorCmPerSecond

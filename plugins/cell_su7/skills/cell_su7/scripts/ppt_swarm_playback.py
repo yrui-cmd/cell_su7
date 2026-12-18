@@ -187,7 +187,7 @@ def is_frame_shape(shape):
 
 
 def prepare_manifest(source, destination, *, fullscreen=True, wait_for_start=False,
-                     mode="drag", max_cursor_cm_per_second=None):
+                     mode="drag", max_cursor_cm_per_second=None, stop_file=None):
     import uuid
     from prepare_path_playback import prepare
 
@@ -219,6 +219,8 @@ def prepare_manifest(source, destination, *, fullscreen=True, wait_for_start=Fal
         "targets": targets, "frame_ids": frames,
         "fullscreen": bool(fullscreen), "wait_for_start": bool(wait_for_start), "mode": mode,
     }
+    if stop_file is not None:
+        state["stop_file"] = str(Path(stop_file).resolve())
     if limit is not None:
         state["max_cursor_cm_per_second"] = limit
     manifest = destination.with_suffix(".playback.json")
@@ -236,6 +238,7 @@ def main():
                         help="Expand frames or follow the native vector contours")
     parser.add_argument("--max-cursor-cm-per-second", type=trace_speed,
                         help="Trace cursor speed ceiling, greater than 0 and at most 3 cm/s (default 3)")
+    parser.add_argument("--stop-file", type=Path, help="Cancel when the original job is stopped")
     parser.add_argument("--windowed", action="store_true",
                         help="Use the current editor layout without requesting full screen")
     parser.add_argument("--wait-for-start", action="store_true",
@@ -246,7 +249,7 @@ def main():
     return run(prepare_manifest(
         args.input_pptx, args.output_pptx, fullscreen=not args.windowed,
         wait_for_start=args.wait_for_start, mode=args.mode,
-        max_cursor_cm_per_second=args.max_cursor_cm_per_second,
+        max_cursor_cm_per_second=args.max_cursor_cm_per_second, stop_file=args.stop_file,
     ))
 
 
@@ -684,6 +687,9 @@ def run(manifest):
 
     manifest = Path(manifest).resolve()
     state = json.loads(manifest.read_text(encoding="utf-8-sig"))
+    stop_file = Path(state["stop_file"]) if state.get("stop_file") else None
+    if stop_file and stop_file.exists():
+        raise RuntimeError("Playback cancelled before opening the presentation")
     mode = state.get("mode", "drag")
     if mode not in ("drag", "trace"):
         raise ValueError(f"Unknown playback mode {mode}")
@@ -774,7 +780,7 @@ def run(manifest):
             view = active.View
             slide = view.Slide
             while pending:
-                if (manifest.parent / "playback.cancel").exists():
+                if (manifest.parent / "playback.cancel").exists() or (stop_file and stop_file.exists()):
                     raise RuntimeError("Playback cancelled")
                 if not preview_has_focus(win32gui, preview_hwnd):
                     if not waiting:
@@ -886,6 +892,10 @@ def run(manifest):
                         "{http://schemas.openxmlformats.org/presentationml/2006/main}cNvPr"
                     ).get("hidden") in {"1", "true"}:
                         raise RuntimeError("A preview element remains hidden")
+            if stop_file is not None:
+                # The caller only acknowledges a finished, foreground-rendered preview.
+                proof = {"mode": mode, "source_sha256": original_hash, "pages": metrics}
+                manifest.with_suffix(".complete.json").write_text(json.dumps(proof), encoding="utf-8")
             print("ELEMENT_PLAYBACK_SWARM_METRICS|" + json.dumps(metrics), flush=True)
             print("ELEMENT_PLAYBACK_WORKER_FINISHED", flush=True)
             completed = True

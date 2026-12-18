@@ -1,3 +1,9 @@
+# 0.4.16 — live drawing after recognition
+
+- Carry the selected presentation and speed through verified result return and text restoration.
+- Resume interrupted drawing from the same receipt and avoid duplicate playback on repeated acknowledgements.
+- Preserve common linear and radial fills and stop opacity in native drawing.
+
 # 0.4.15 — Xiaomiao recognition
 
 - Use the documented Xiaomiao image submission and SVG result routes.

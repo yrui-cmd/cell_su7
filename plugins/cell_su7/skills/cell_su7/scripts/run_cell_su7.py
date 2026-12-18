@@ -22,7 +22,7 @@ def main():
     parser.add_argument('--thread-id')
     parser.add_argument('--authorize-wake',action='store_true')
     parser.add_argument('--mode', choices=['quick','trace','anime'],
-                        help='Illustrator quick/trace playback or anime drawing video')
+                        help='Selected native playback mode or anime drawing video')
     parser.add_argument('--max-cursor-cm-per-second', type=trace_speed)
     args=parser.parse_args()
     if args.gradient_tracing:
@@ -34,7 +34,8 @@ def main():
     if args.application is None and args.mode != 'anime':
         parser.error('--application is required for native drawing')
     try:
-        speed = playback_speed(args.application, args.mode, args.max_cursor_cm_per_second)
+        speed = playback_speed(args.application, args.mode, args.max_cursor_cm_per_second,
+                               gradient_tracing=args.gradient_tracing)
     except ValueError as error:
         parser.error(str(error))
     scripts=Path(__file__).resolve().parent

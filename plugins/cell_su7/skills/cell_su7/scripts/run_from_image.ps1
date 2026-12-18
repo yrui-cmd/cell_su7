@@ -35,6 +35,14 @@ $ErrorActionPreference = 'Stop'
 if ($GradientTracing) {
     if (-not $ApproveHighCost) { throw 'CREDIT_CONFIRM_REQUIRED|estimated=5' }
     $EstimatedCredits = 5
+    if ($HostApplication -in @('auto', 'ooxml')) {
+        if ($UseActivePresentation) { throw 'UseActivePresentation requires an explicit live host.' }
+        $options = @{ Application = 'ppt'; InputImage = $InputImage; OutputRoot = $OutputRoot
+            GradientTracing = $true; ApproveHighCost = $true }
+        if ($TextManifest) { $options.TextManifest = $TextManifest }
+        & (Join-Path $PSScriptRoot 'run_cell_su7.ps1') @options
+        return
+    }
 }
 
 if ($UseActivePresentation -and $HostApplication -in @('auto', 'ooxml')) {

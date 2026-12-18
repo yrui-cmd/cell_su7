@@ -99,6 +99,9 @@ if (@($cache.atoms | Where-Object { ($_.kind -eq 'path' -and $_.subpaths.Count -
     throw 'COMPOUND_PATH_REQUIRES_OOXML|Use the fast OOXML backend to preserve holes; COM per-subpath drawing would create opaque covers.'
 }
 
+if (@($cache.atoms | Where-Object { $_.paintParts.fillGradient -or $_.paintParts.strokeGradient }).Count -gt 0) {
+    throw 'GRADIENT_REQUIRES_OOXML|Use the native OOXML preparation and desktop playback to keep gradient paints.'
+}
 $hostInfo = Open-PresentationHost $HostApplication
 $application = $hostInfo.Application
 $presentation = $null

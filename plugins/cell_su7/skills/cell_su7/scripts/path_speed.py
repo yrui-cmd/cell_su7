@@ -29,11 +29,15 @@ def illustrator_options(application, mode, speed):
     return trace_speed(speed) if mode == "trace" else None
 
 
-def playback_speed(application, mode, speed):
+def playback_speed(application, mode, speed, *, gradient_tracing=False):
     if mode == "anime":
         if speed is not None:
             raise ValueError("Cursor speed is available with Illustrator Trace mode")
         return None
+    if gradient_tracing and application == "ppt":
+        if mode not in (None, "quick", "trace") or (speed is not None and mode != "trace"):
+            raise ValueError("The cursor speed limit requires Trace mode")
+        return trace_speed(speed) if mode == "trace" else None
     return illustrator_options(application, mode, speed)
 
 
