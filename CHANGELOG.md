@@ -1,3 +1,9 @@
+# 0.4.15 — Xiaomiao recognition
+
+- Use the documented Xiaomiao image submission and SVG result routes.
+- Require a verified Xiaomiao result for bitmap tracing. Allow local touch-ups on a copy of the returned artwork.
+- Keep existing SVG editing and replay available.
+
 # 0.4.14 — recognition and recovery
 
 - Keep standard recognition as the default across all three presentation types.

@@ -4,22 +4,16 @@ import json
 import mimetypes
 import platform
 import re
-import urllib.request
 from pathlib import Path
 
 import xiaomiao
 
 
 CREDITS = 5
-ORIGIN = "https://xiaomiao-ai.com"
-SUBMIT = "/api/internal/hd-images"
-JOBS = "/api/hd-images"
+ORIGIN = xiaomiao.ORIGIN
+SUBMIT = "/api/hd-images"
+JOBS = SUBMIT
 JOB_ID = re.compile(r"hdimg_[0-9a-f]{20}")
-
-
-class NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, *args, **kwargs):
-        return None
 
 
 def token():
@@ -56,11 +50,7 @@ def result_path(image_id, *, download=False, url=None):
     if not JOB_ID.fullmatch(image_id or ""):
         raise ValueError("Invalid gradient recognition id")
     suffix = f"/{image_id}" + ("/result" if download else "")
-    # Only accept a receipt URL for this exact job on the configured service.
-    for base in (JOBS, SUBMIT):
-        path = base + suffix
-        if url in (path, ORIGIN + path):
-            return path
+    # Rebuild from the validated job ID, including when resuming older receipts.
     return JOBS + suffix
 
 
@@ -79,9 +69,7 @@ def api(action, *, image_path=None, image_id=None, output_path=None, url=None,
         path = result_path(image_id, download=action == "download", url=url)
     else:
         raise ValueError("Unsupported recognition action")
-    status, body, _ = xiaomiao.request(
-        method, ORIGIN + path, token=token(),
-        opener=urllib.request.build_opener(NoRedirect()).open, **options)
+    status, body, _ = xiaomiao.request(method, ORIGIN + path, token=token(), **options)
     if status == 410 and action == "status":
         return {"status": "expired"}
     if 400 <= status < 500 and status not in (408, 409, 429):

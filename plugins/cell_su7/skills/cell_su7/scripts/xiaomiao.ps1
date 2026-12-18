@@ -36,7 +36,9 @@ function Get-XiaomiaoToken {
 }
 
 function New-XiaomiaoClient([switch]$Authenticated) {
-    $client = [Net.Http.HttpClient]::new()
+    $handler = [Net.Http.HttpClientHandler]::new()
+    $handler.AllowAutoRedirect = $false
+    $client = [Net.Http.HttpClient]::new($handler)
     $client.Timeout = [TimeSpan]::FromSeconds(90)
     if ($Authenticated) {
         $token = Get-XiaomiaoToken
@@ -73,6 +75,7 @@ function Get-ServerError([string]$Body) {
 }
 
 $root = $BaseUrl.AbsoluteUri.TrimEnd('/')
+if ($root -ne 'https://xiaomiao-ai.com') { throw 'Recognition requires the official Xiaomiao API.' }
 
 switch ($Action) {
     "health" {
@@ -198,11 +201,7 @@ switch ($Action) {
         $escapedId = [Uri]::EscapeDataString($ImageId)
         $client = New-XiaomiaoClient -Authenticated
         try {
-            $response = $client.GetAsync("$root/api/images/$escapedId/file").GetAwaiter().GetResult()
-            if (-not $response.IsSuccessStatusCode -and [int]$response.StatusCode -eq 410) {
-                $response.Dispose()
-                $response = $client.GetAsync("$root/api/images/$escapedId/result").GetAwaiter().GetResult()
-            }
+            $response = $client.GetAsync("$root/api/images/$escapedId/result").GetAwaiter().GetResult()
             if (-not $response.IsSuccessStatusCode) {
                 $body = Read-ResponseBody $response
                 throw "Xiaomiao download failed (HTTP $([int]$response.StatusCode)): $(Get-ServerError $body)"

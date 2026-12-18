@@ -43,8 +43,8 @@ $pythonExe = $pythonCommand.Source
 
 $inputPath = (Resolve-Path -LiteralPath $InputImage).Path
 $outputPath = [IO.Path]::GetFullPath($OutputSvg)
+if ($BaseUrl.AbsoluteUri.TrimEnd('/') -ne 'https://xiaomiao-ai.com') { throw 'Recognition requires the official Xiaomiao API.' }
 if ($GradientTracing) {
-    if ($BaseUrl.AbsoluteUri.TrimEnd('/') -ne 'https://xiaomiao-ai.com') { throw 'Unsupported recognition host.' }
     & $pythonExe @pythonPrefix (Join-Path $PSScriptRoot 'vectorize_xiaomiao.py') --input-image $inputPath --output-svg $outputPath --gradient-tracing --approve-high-cost --poll-seconds $PollSeconds --timeout-seconds $TimeoutSeconds
     if ($LASTEXITCODE -ne 0) { throw 'Recognition failed. Check the original receipt before continuing.' }
     return

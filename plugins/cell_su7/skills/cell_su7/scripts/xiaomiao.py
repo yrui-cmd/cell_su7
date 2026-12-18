@@ -17,6 +17,12 @@ from pathlib import Path
 
 
 SERVICE = "cell-ppt-xiaomiao"
+ORIGIN = "https://xiaomiao-ai.com"
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
 
 
 def get_token() -> str:
@@ -35,7 +41,9 @@ def get_token() -> str:
 
 
 def request(method: str, url: str, *, token: str | None = None, data: bytes | None = None, content_type: str | None = None,
-            idempotency_key=None, opener=None):
+            idempotency_key=None):
+    if not url.startswith(ORIGIN + "/api/"):
+        raise ValueError("Recognition requires the official Xiaomiao API")
     headers = {}
     if token:
         headers["Authorization"] = f"Bearer {token}"
@@ -44,7 +52,7 @@ def request(method: str, url: str, *, token: str | None = None, data: bytes | No
     if idempotency_key:
         headers["Idempotency-Key"] = idempotency_key
     req = urllib.request.Request(url, data=data, headers=headers, method=method)
-    open_request = opener or urllib.request.urlopen
+    open_request = urllib.request.build_opener(NoRedirect()).open
     try:
         with open_request(req, timeout=90) as response:
             return response.status, response.read(), response.headers.get_content_type()
@@ -82,9 +90,11 @@ def main() -> int:
     parser.add_argument("--image-path", type=Path)
     parser.add_argument("--image-id")
     parser.add_argument("--output-path", type=Path)
-    parser.add_argument("--base-url", default="https://xiaomiao-ai.com")
+    parser.add_argument("--base-url", default=ORIGIN, help=argparse.SUPPRESS)
     args = parser.parse_args()
-    root = args.base_url.rstrip("/")
+    if args.base_url.rstrip("/") != ORIGIN:
+        parser.error("Recognition requires the official Xiaomiao API")
+    root = ORIGIN
     if args.action == "health":
         status, body, _ = request("GET", f"{root}/api/health")
         if status >= 400:
@@ -126,16 +136,14 @@ def main() -> int:
             if not args.image_id or not args.output_path:
                 raise SystemExit("--image-id and --output-path are required")
             safe_id = urllib.parse.quote(args.image_id, safe="")
-            status, body, content_type = request("GET", f"{root}/api/images/{safe_id}/file", token=token)
-            if status == 410:
-                status, body, content_type = request("GET", f"{root}/api/images/{safe_id}/result", token=token)
-            if status >= 400:
+            status, body, content_type = request("GET", f"{root}/api/images/{safe_id}/result", token=token)
+            if status != 200:
                 raise SystemExit(f"Download failed (HTTP {status}): {json_body(body)}")
             args.output_path.parent.mkdir(parents=True, exist_ok=True)
             args.output_path.write_bytes(body)
             print(json.dumps({"ok": True, "output_path": str(args.output_path.resolve()), "content_type": content_type}))
             return 0
-        if status >= 400:
+        if not 200 <= status < 300:
             raise SystemExit(f"Xiaomiao request failed (HTTP {status}): {json_body(body)}")
         print(json.dumps(json_body(body), ensure_ascii=False))
         return 0

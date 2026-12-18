@@ -14,7 +14,9 @@ python scripts/run_cell_su7.py --input-image 已核验图片.png --text-manifest
 
 无文字时省略 `--text-manifest`。Illustrator 使用 `--application ai`，细节描摹可加 `--mode trace` 和更低的 `--max-cursor-cm-per-second`。第三种展示「动漫图画图」传 `--mode anime`，只交付视频时省略 `--application`。接收状态会保存展示方式和已选后端。预计超过 1 额度沿用原来的真实确认并加 `--approve-high-cost`。`--authorize-wake` 表示本任务已获原对话接续授权。
 
-仅对已明确选用并确认每张 5 额度的渐变描摹任务，给图片入口追加 `--gradient-tracing --approve-high-cost`，PowerShell 对应 `-GradientTracing -ApproveHighCost`。图片仅提交到 `POST /api/internal/hd-images`，客户确认前不探测高清队列、不上传。不要在客户菜单或报价里展示接口。按已授权范围逐张处理，不并行试单，不自动重提或切换接口。此开关不用于已有 SVG 或重播。
+普通识别使用小描 `POST /api/images`。普通和渐变都要求真实小描回执与校验通过的原始 SVG。未取得结果时禁止本地代做。取得后可在副本上补描，保留小描原件。
+
+仅对已明确选用并确认每张 5 额度的渐变描摹任务，给图片入口追加 `--gradient-tracing --approve-high-cost`，PowerShell 对应 `-GradientTracing -ApproveHighCost`。图片仅提交到 `POST /api/hd-images`，客户确认前不探测高清队列、不上传。不要在客户菜单或报价里展示接口。按已授权范围逐张处理，不并行试单，不自动重提或切换接口。此开关不用于已有 SVG 或重播。
 
 后台从原目录恢复。前台中断后用原输入和同一输出路径恢复 `vectorize_xiaomiao.py`，核对旁边 `.recognition` 目录的原回执，禁止另开新单。保留原始 SVG 和 Master SVG。若原生绘图器不支持返回的渐变填充，先交付已核验的 SVG 并说明导出限制，不擅自改纯色、栅格化或重新收费识别。
 

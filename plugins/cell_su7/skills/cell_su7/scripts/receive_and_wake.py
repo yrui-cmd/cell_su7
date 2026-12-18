@@ -195,7 +195,11 @@ def prepare(root, *, thread_id, application, image=None, image_id=None, text_man
 
 
 def receive(root, state, call=api):
+    if not state.get('image_id'):
+        raise ValueError('Missing Xiaomiao job ID. Cannot use a local substitute.')
     if state.get('svg_sha256'):
+        if state.get('remote_status') != 'completed':
+            raise ValueError('Xiaomiao has not confirmed completion')
         if digest(state['output_svg']) != state['svg_sha256']:
             raise ValueError('Received SVG hash changed')
         return True
@@ -203,6 +207,8 @@ def receive(root, state, call=api):
     if state.get('gradient_tracing'):
         options.update(gradient_tracing=True, url=state.get('result_url'))
     reply = call('status', image_id=state['image_id'], **options)
+    if reply.get('image_id', state['image_id']) != state['image_id']:
+        raise ValueError('Xiaomiao returned a different job ID')
     state['remote_status'] = reply.get('status')
     if reply.get('status') in {'failed','expired','rejected'}:
         state['status'] = 'attention'
@@ -211,7 +217,7 @@ def receive(root, state, call=api):
     if reply.get('status') != 'completed':
         save(root, state)
         return False
-    temp = Path(root)/'received-vector.part.svg'
+    temp = Path(root)/f'received-vector-{uuid.uuid4().hex}.part.svg'
     expected_hash = None
     if state.get('gradient_tracing'):
         result = reply.get('result') or {}
@@ -258,6 +264,7 @@ def wake(root, state, bridge_factory=bridge_for):
                   f"任务目录：{Path(root).resolve()}\n接续标记：{state['nonce']}\n"
                   f"先按 {SCRIPTS.parent/'SKILL.md'} 的原对话接续规则处理。"
                   "读取 receive-state.json，核对原对话、任务编号、SVG摘要，并运行 receive_and_wake.py ack。"
+                  "普通和渐变都必须使用本单小描结果，保留原件，可在副本上补描，不得直接本地代做。"
                   "若有 text-manifest，先恢复可编辑文字并校验 Master SVG。"
                   "按已选后端和展示方式交付。drawing_mode 为 anime 时，用核验后的 Master SVG 生成动漫图画图 MP4。"
                   "只使用已收到的结果，不重新上传、不重复去水印、不重复扣费、不创建定时任务。"

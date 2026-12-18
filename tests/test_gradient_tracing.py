@@ -43,19 +43,40 @@ class TransportTests(unittest.TestCase):
                 build.return_value.open.return_value = response
                 hd.api("upload", image_path=source, approve_high_cost=True, idempotency_key="example-order")
                 request = build.return_value.open.call_args.args[0]
-                self.assertEqual(request.full_url, "https://xiaomiao-ai.com/api/internal/hd-images")
+                self.assertEqual(request.full_url, "https://xiaomiao-ai.com/api/hd-images")
                 self.assertEqual(request.get_method(), "POST")
                 self.assertEqual(request.get_header("Idempotency-key"), "example-order")
-                self.assertIsInstance(build.call_args.args[0], hd.NoRedirect)
+                self.assertIsInstance(build.call_args.args[0], xiaomiao.NoRedirect)
                 self.assertEqual(build.return_value.open.call_count, 1)
             with patch.object(xiaomiao, "get_token", return_value="test-only"), \
-                    patch("urllib.request.urlopen", return_value=response) as send, \
+                    patch("urllib.request.build_opener") as ordinary, \
                     patch.object(sys, "argv", ["adapter", "upload", "--image-path", str(source)]), \
                     contextlib.redirect_stdout(io.StringIO()):
+                ordinary.return_value.open.return_value = response
                 xiaomiao.main()
-                request = send.call_args.args[0]
+                self.assertIsInstance(ordinary.call_args.args[0], xiaomiao.NoRedirect)
+                request = ordinary.return_value.open.call_args.args[0]
                 self.assertEqual(request.full_url, "https://xiaomiao-ai.com/api/images")
                 self.assertIsNone(request.get_header("Idempotency-key"))
+
+
+    def test_standard_rejects_replacement_origin_before_credential_lookup(self):
+        with patch.object(sys, "argv", ["adapter", "upload", "--base-url", "http://localhost"]), \
+                patch.object(xiaomiao, "get_token") as credential, contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit):
+                xiaomiao.main()
+            credential.assert_not_called()
+
+    def test_standard_requests_the_real_svg_result(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            output = Path(tmp) / "result.svg"
+            args = ["adapter", "download", "--image-id", "img_example", "--output-path", str(output)]
+            with patch.object(sys, "argv", args), patch.object(xiaomiao, "get_token", return_value="test-only"), \
+                    patch.object(xiaomiao, "request", return_value=(200, SVG, "image/svg+xml")) as service, \
+                    contextlib.redirect_stdout(io.StringIO()):
+                xiaomiao.main()
+                self.assertEqual(service.call_args.args, ("GET", "https://xiaomiao-ai.com/api/images/img_example/result"))
+                self.assertEqual(output.read_bytes(), SVG)
 
 
 class GradientTests(unittest.TestCase):
@@ -78,7 +99,7 @@ class GradientTests(unittest.TestCase):
         self.calls.append((method, path))
         if path == "/api/hd-images/balance":
             response = self.balance
-        elif path == "/api/internal/hd-images":
+        elif path == "/api/hd-images":
             state = receiver.read(self.root)
             self.assertEqual(state["status"], "submitting")
             self.assertEqual(kwargs["idempotency_key"], state["idempotency_key"])
@@ -135,8 +156,39 @@ class GradientTests(unittest.TestCase):
         self.assertEqual(Path(state["output_svg"]).read_bytes(), SVG)
         self.assertTrue(receiver.receive(self.root, self.prepare()))
         self.assertEqual(self.calls, [
-            ("GET", "/api/hd-images/balance"), ("POST", "/api/internal/hd-images"),
+            ("GET", "/api/hd-images/balance"), ("POST", "/api/hd-images"),
             ("GET", "/api/hd-images/" + ID), ("GET", "/api/hd-images/" + ID + "/result")])
+
+    def test_no_local_substitution_for_either_recognition_type(self):
+        for gradient in (False, True):
+            with self.subTest(gradient=gradient):
+                self.root = self.input.parent / str(gradient)
+                self.root.mkdir()
+                local = self.root / "received-vector.svg"
+                local.write_bytes(SVG)
+                calls = []
+
+                def offline(action, **kwargs):
+                    calls.append(action)
+                    if action == "balance":
+                        return self.balance
+                    raise ConnectionError("Xiaomiao unavailable")
+
+                with self.assertRaises(ConnectionError):
+                    self.prepare(gradient_tracing=gradient, call=offline)
+                state = receiver.read(self.root)
+                self.assertEqual(state["status"], "submit_unknown")
+                self.assertIsNone(state["image_id"])
+                self.assertNotIn("svg_sha256", state)
+                self.assertEqual(calls, ["balance", "upload"] if gradient else ["upload"])
+                with self.assertRaisesRegex(ValueError, "Missing Xiaomiao"):
+                    receiver.receive(self.root, state, offline)
+
+    def test_mismatched_job_cannot_be_used_for_drawing(self):
+        state = self.prepare(image_id="img_original", image=None, gradient_tracing=False)
+        with self.assertRaisesRegex(ValueError, "different job"):
+            receiver.receive(self.root, state, lambda *a, **k: {"image_id": "img_other", "status": "completed"})
+        self.assertFalse(Path(state["output_svg"]).exists())
 
     def test_lost_ack_cannot_resubmit(self):
         self.lose_receipt = True
@@ -158,10 +210,9 @@ class GradientTests(unittest.TestCase):
     def test_result_urls_are_restricted_to_original_job_and_host(self):
         public = "/api/hd-images/" + ID + "/result"
         for url in ["https://example.org" + public, public + "?untrusted=1",
-                    "/api/internal/hd-images/" + ID + "/file"]:
+                    "/api/hd-images/" + ID + "/file"]:
             self.assertEqual(hd.result_path(ID, download=True, url=url), public)
-        internal = "/api/internal/hd-images/" + ID + "/result"
-        self.assertEqual(hd.result_path(ID, download=True, url=hd.ORIGIN + internal), internal)
+        self.assertEqual(hd.result_path(ID, download=True, url=hd.ORIGIN + public), public)
 
     def test_foreground_preserves_result_and_does_not_wake_or_resubmit(self):
         output = self.input.with_suffix(".svg")

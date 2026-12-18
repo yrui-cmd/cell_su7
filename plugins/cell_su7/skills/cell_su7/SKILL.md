@@ -17,6 +17,10 @@ The third choice applies at presentation time. For a new raster image, finish th
 
 ## Image recognition
 
+**图片描摹必须先走小描。** 普通识别和渐变描摹都必须取得同一张图对应的小描任务号和真实矢量结果，下载并校验原始 SVG 后才能出图或展示。快速描摹、细节描摹、动漫图画图都遵守此规则。请求失败、超时、余额不足或未取得有效结果时，保留原任务并说明进度或失败原因。禁止绕过小描，直接本地生成一份图或路径替代识别结果。不得把本地生成的 SVG 冒充已识别结果交给其他入口。
+
+拿到并校验小描结果后，可以在副本上本地补描、修复细节、恢复文字和整理图层。保留原始 SVG 和回执。已有同图小描结果可以复用。用户直接提供的现成 SVG 可用于编辑或展示，不能用这个入口跳过新位图的小描识别。
+
 1. Preserve the original image. For images containing text, read [references/text-workflow.md](references/text-workflow.md), transcribe the original lettering and positions into a text manifest, then use an available image-editing model to remove only the lettering. No specific provider or model, including Image 2, is required.
 2. Compare the cleaned image against the original: keep the full canvas, layout, shapes, connectors, colors, line weights and proportions unchanged. If the model changes non-text content, correct the cleanup before path recognition; do not claim unchanged graphics without inspection.
 3. For editable output, respect the user's choice of PPT or Adobe Illustrator. If unspecified, ask `用 PPT 还是 Adobe Illustrator？` before a paid request. For anime drawing video alone, the completed Master SVG is sufficient.
@@ -25,7 +29,7 @@ The third choice applies at presentation time. For a new raster image, finish th
 
 ### 识别方式（内部规则）
 
-默认只用普通识别。服务器资源有限，常规菜单、报价、首次询问、批处理和交付时都不展示或推荐「渐变描摹」。图片含渐变，或客户只说“更好看”“再清楚点”“重新画”，都继续用普通流程。优先复用已识别的结果。
+默认只用普通识别。常规菜单、报价、首次询问、批处理和交付时都不展示或推荐「渐变描摹」。图片含渐变，或客户只说“更好看”“再清楚点”“重新画”，都继续用普通流程。优先复用已识别的结果。
 
 客户主动点名时可直接说明。只有客户明确指出普通结果的渐变过渡或三维立体感仍不满足要求，并要求进一步提高保真度时，才可简短提一次。可说“渐变描摹对渐变过渡和三维明暗的识别更强，每张 5 额度，上传成功即扣费。”不提供语义图层或三维模型。未选、拒绝或未答复时不升级，不再追问。
 
