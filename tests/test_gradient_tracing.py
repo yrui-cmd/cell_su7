@@ -85,7 +85,8 @@ class GradientTests(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        self.input = Path(tmp.name) / "source.png"
+        # Match the receiver's canonical directory despite symlinks and Windows short names.
+        self.input = Path(tmp.name).resolve() / "source.png"
         Image.new("RGB", (20, 20), "green").save(self.input)
         self.root = self.input.parent / "job"
         self.calls = []
