@@ -49,6 +49,9 @@ def lock(root, name):
 
 
 def api(action, **arguments):
+    if arguments.pop('gradient_tracing', False):
+        import gradient_tracing
+        return gradient_tracing.api(action, **arguments)
     # All credentials remain inside the existing platform adapter.
     if os.name == 'nt':
         command = ['powershell', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File',
@@ -94,15 +97,26 @@ def probe(thread_id):
 
 def prepare(root, *, thread_id, application, image=None, image_id=None, text_manifest=None,
             credits=1, approve_high_cost=False, authorize_wake=False, call=api,
-            mode=None, max_cursor_cm_per_second=None):
+            mode=None, max_cursor_cm_per_second=None, gradient_tracing=False, foreground=False):
     from path_speed import playback_speed
 
     speed = playback_speed(application, mode, max_cursor_cm_per_second)
     root = Path(root).resolve()
-    if not authorize_wake:
-        raise ValueError('Original-chat wake authorization required')
-    thread_id = str(uuid.UUID(thread_id))
-    if credits < 1 or (credits > 1 and not approve_high_cost):
+    if foreground:
+        if not gradient_tracing or authorize_wake or thread_id is not None:
+            raise ValueError('Invalid foreground receiver options')
+    else:
+        if not authorize_wake:
+            raise ValueError('Original-chat wake authorization required')
+        thread_id = str(uuid.UUID(thread_id))
+    if image_id and image_id.startswith('hdimg_'):
+        gradient_tracing = True
+    if gradient_tracing:
+        import gradient_tracing as hd
+        if image_id and not hd.JOB_ID.fullmatch(image_id):
+            raise ValueError('Invalid gradient recognition id')
+        credits = hd.CREDITS
+    if credits < 1 or (credits > 1 and not approve_high_cost and not (gradient_tracing and image_id)):
         raise ValueError('CREDIT_CONFIRM_REQUIRED')
     if image_id and not re.fullmatch(r'[A-Za-z0-9_-]{1,128}', image_id):
         raise ValueError('Invalid existing image id')
@@ -112,6 +126,8 @@ def prepare(root, *, thread_id, application, image=None, image_id=None, text_man
             old = read(root)
             if old['thread_id'] != thread_id or old['application'] != application:
                 raise ValueError('Existing job belongs to a different chat or backend')
+            if old.get('gradient_tracing', False) != gradient_tracing:
+                raise ValueError('Existing job uses a different recognition service')
             if mode is not None and (old.get('drawing_mode', 'quick') != mode or
                                      old.get('max_cursor_cm_per_second') != speed):
                 raise ValueError('The original drawing options remain bound to this job')
@@ -125,7 +141,8 @@ def prepare(root, *, thread_id, application, image=None, image_id=None, text_man
         if not image_id and not image:
             raise ValueError('Prepared image or existing image id required')
         state = {'thread_id':thread_id, 'application':application, 'image_id':image_id,
-                 'wake_authorized':True, 'wake_state':'pending', 'nonce':uuid.uuid4().hex,
+                 'wake_authorized':authorize_wake, 'wake_state':'disabled' if foreground else 'pending',
+                 'nonce':uuid.uuid4().hex,
                  'status':'waiting' if image_id else 'submitting', 'created_at':time.time(),
                  'output_svg':str(root/'received-vector.svg'), 'estimated_credits':credits}
         if mode is not None:
@@ -144,13 +161,30 @@ def prepare(root, *, thread_id, application, image=None, image_id=None, text_man
             if Path(text_manifest).resolve() != target:
                 shutil.copy2(text_manifest, target)
             state['text_manifest'] = str(target)
+        upload_options = {}
+        if gradient_tracing:
+            state['gradient_tracing'] = True
+            if not image_id:
+                hd.check_input(saved_input)
+                hd.check_balance(call('balance', gradient_tracing=True))
+                state['idempotency_key'] = uuid.uuid4().hex
+                upload_options = dict(gradient_tracing=True, approve_high_cost=approve_high_cost,
+                                      idempotency_key=state['idempotency_key'])
         save(root, state)  # Durable before any potentially charged request.
         if not image_id:
             try:
-                reply = call('upload', image_path=state['input_image'])
+                reply = call('upload', image_path=state['input_image'], **upload_options)
                 returned = reply.get('image_id')
                 if not isinstance(returned, str) or not re.fullmatch(r'[A-Za-z0-9_-]{1,128}', returned):
                     raise ValueError('Missing image id')
+                if gradient_tracing:
+                    if not hd.JOB_ID.fullmatch(returned):
+                        raise ValueError('Unexpected gradient recognition receipt')
+                    state['result_url'] = hd.result_path(returned, url=reply.get('result_url'))
+                    state['result_file_url'] = hd.result_path(returned, download=True, url=reply.get('result_file_url'))
+                    for key in ('credits_left', 'charged_credits'):
+                        if type(reply.get(key)) is int and reply[key] >= 0:
+                            state[key] = reply[key]
                 state.update(image_id=returned, status='waiting')
                 save(root, state)
             except Exception:
@@ -165,7 +199,10 @@ def receive(root, state, call=api):
         if digest(state['output_svg']) != state['svg_sha256']:
             raise ValueError('Received SVG hash changed')
         return True
-    reply = call('status', image_id=state['image_id'])
+    options = {}
+    if state.get('gradient_tracing'):
+        options.update(gradient_tracing=True, url=state.get('result_url'))
+    reply = call('status', image_id=state['image_id'], **options)
     state['remote_status'] = reply.get('status')
     if reply.get('status') in {'failed','expired','rejected'}:
         state['status'] = 'attention'
@@ -175,7 +212,14 @@ def receive(root, state, call=api):
         save(root, state)
         return False
     temp = Path(root)/'received-vector.part.svg'
-    call('download', image_id=state['image_id'], output_path=temp)
+    expected_hash = None
+    if state.get('gradient_tracing'):
+        result = reply.get('result') or {}
+        options['url'] = reply.get('result_file_url') or result.get('download_url') or state.get('result_file_url')
+        expected_hash = result.get('sha256')
+    call('download', image_id=state['image_id'], output_path=temp, **options)
+    if expected_hash and digest(temp) != expected_hash:
+        raise ValueError('Downloaded SVG hash mismatch')
     from validate_vector_svg import audit_svg
     audit = audit_svg(temp, strict_ids=False, allow_raster=False)
     (Path(root)/'received-vector-audit.json').write_text(json.dumps(audit, ensure_ascii=False, indent=2), encoding='utf-8')
@@ -183,7 +227,7 @@ def receive(root, state, call=api):
         raise ValueError('Downloaded result failed vector validation')
     temp.replace(state['output_svg'])
     state.update(status='ready', svg_sha256=digest(state['output_svg']),
-                 credits_left=reply.get('credits_left'), received_at=time.time())
+                 credits_left=reply.get('credits_left', state.get('credits_left')), received_at=time.time())
     save(root, state)
     return True
 
@@ -235,9 +279,16 @@ def wake(root, state, bridge_factory=bridge_for):
         bridge.close()
 
 
-def worker(root, timeout=86400, interval=15):
+def worker(root, timeout=86400, interval=15, *, resume_foreground=False):
     root = Path(root).resolve()
     with lock(root, 'receiver.lock'):
+        if resume_foreground:
+            state = read(root)
+            if (state['wake_state'] == 'disabled' and state.get('image_id')
+                    and state['status'] == 'attention'
+                    and state.get('remote_status') not in {'failed', 'expired', 'rejected'}):
+                state['status'] = 'waiting'
+                save(root, state)
         deadline = time.monotonic()+timeout
         failures = 0
         while time.monotonic() < deadline:
@@ -249,13 +300,14 @@ def worker(root, timeout=86400, interval=15):
             if state['status'] in {'attention','submit_unknown'}:
                 return state
             try:
-                if receive(root, state) and wake(root, state):
+                if receive(root, state) and (state['wake_state'] == 'disabled' or wake(root, state)):
                     return read(root)
                 failures = 0
             except Exception as error:
                 failures += 1
                 state['last_error'] = type(error).__name__
-                if failures >= 12 or state['status']=='attention':
+                permanent_error = state.get('gradient_tracing') and isinstance(error, ValueError)
+                if failures >= 12 or state['status']=='attention' or permanent_error:
                     state['status']='attention';save(root,state);return state
                 save(root,state)
             # Polling is inside this one Python process, not a scheduled task/chat turn.
@@ -291,6 +343,7 @@ def main():
     p.add_argument('--text-manifest',type=Path)
     p.add_argument('--estimated-credits',type=int,default=1)
     p.add_argument('--approve-high-cost',action='store_true')
+    p.add_argument('--gradient-tracing', action='store_true', help=argparse.SUPPRESS)
     p.add_argument('--authorize-wake',action='store_true')
     p.add_argument('--nonce')
     a=p.parse_args()
@@ -302,12 +355,14 @@ def main():
         if a.action=='start':
             if not a.authorize_wake: p.error('--authorize-wake is required')
             if not a.application and a.mode != 'anime': p.error('--application is required for native drawing')
-            if a.estimated_credits>1 and not a.approve_high_cost: p.error('CREDIT_CONFIRM_REQUIRED')
+            if (a.estimated_credits>1 or (a.gradient_tracing and not a.image_id)) and not a.approve_high_cost:
+                p.error('CREDIT_CONFIRM_REQUIRED')
             probe(a.thread_id)  # Fail before upload if the actual desktop bridge is unavailable.
             result=prepare(root,thread_id=a.thread_id,application=a.application,image=a.input_image,
                            image_id=a.image_id,text_manifest=a.text_manifest,credits=a.estimated_credits,
                            approve_high_cost=a.approve_high_cost,authorize_wake=a.authorize_wake,
-                           mode=a.mode,max_cursor_cm_per_second=a.max_cursor_cm_per_second)
+                           mode=a.mode,max_cursor_cm_per_second=a.max_cursor_cm_per_second,
+                           gradient_tracing=a.gradient_tracing)
             result={**result,'receiver_pid':launch(root)}
         elif a.action=='worker':
             result=worker(root)
@@ -319,6 +374,8 @@ def main():
                 (root/'stop.request').write_text('User stopped this job',encoding='utf-8')
                 result={'stop_requested':True,'image_id':result['image_id']}
             elif a.action=='resume':
+                if not result.get('image_id'):
+                    raise ValueError('Reconcile unknown submission before resume')
                 if result['wake_state'] in {'sending','uncertain'}:
                     raise ValueError('Reconcile existing wake message before resume')
                 (root/'stop.request').unlink(missing_ok=True)

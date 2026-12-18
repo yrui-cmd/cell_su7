@@ -27,10 +27,15 @@ param(
     [switch]$KeepBackground,
 
     [ValidateRange(0, 10000)]
-    [int]$StepDelayMs = 8
+    [int]$StepDelayMs = 8,
+    [Parameter(DontShow = $true)][switch]$GradientTracing
 )
 
 $ErrorActionPreference = 'Stop'
+if ($GradientTracing) {
+    if (-not $ApproveHighCost) { throw 'CREDIT_CONFIRM_REQUIRED|estimated=5' }
+    $EstimatedCredits = 5
+}
 
 if ($UseActivePresentation -and $HostApplication -in @('auto', 'ooxml')) {
     throw 'UseActivePresentation requires an explicit live host (powerpoint or wps). For fast output preserving a saved deck, use run_cell_ppt_ooxml.py --input-pptx with a separate output path.'
@@ -81,6 +86,7 @@ $vectorizerArgs = @{
     EstimatedCredits = $EstimatedCredits
 }
 if ($ApproveHighCost) { $vectorizerArgs.ApproveHighCost = $true }
+if ($GradientTracing) { $vectorizerArgs.GradientTracing = $true }
 & $vectorizer @vectorizerArgs | Out-Null
 if ($manifestPath) {
     & $pythonExe @pythonPrefix (Join-Path $PSScriptRoot 'merge_live_text.py') --input-svg $rawSvg --text-manifest $manifestPath --output-svg $masterSvg | Out-Null

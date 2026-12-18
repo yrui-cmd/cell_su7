@@ -35,10 +35,15 @@ param(
 
     [ValidateSet('Quick','Trace')][string]$Mode = 'Quick',
     [ValidateScript({ $_ -gt 0 -and $_ -le 3.0 })][double]$MaxCursorCmPerSecond = 3.0,
-    [switch]$DryRun
+    [switch]$DryRun,
+    [Parameter(DontShow = $true)][switch]$GradientTracing
 )
 
 $ErrorActionPreference = "Stop"
+if ($GradientTracing) {
+    if (-not $ApproveHighCost) { throw 'CREDIT_CONFIRM_REQUIRED|estimated=5' }
+    $EstimatedCredits = 5
+}
 if ($Mode -ne 'Trace' -and $PSBoundParameters.ContainsKey('MaxCursorCmPerSecond')) {
     throw 'MaxCursorCmPerSecond requires Trace mode'
 }
@@ -76,7 +81,14 @@ if ($manifestPath) {
 }
 
 
-& $vectorizer -InputImage $inputPath -OutputSvg $rawSvg -EstimatedCredits $EstimatedCredits -ApproveHighCost:$ApproveHighCost | Out-Null
+$vectorizerArgs = @{
+    InputImage = $inputPath
+    OutputSvg = $rawSvg
+    EstimatedCredits = $EstimatedCredits
+    ApproveHighCost = $ApproveHighCost
+}
+if ($GradientTracing) { $vectorizerArgs.GradientTracing = $true }
+& $vectorizer @vectorizerArgs | Out-Null
 if ($manifestPath) {
     & py -3 -X utf8 (Join-Path $PSScriptRoot 'merge_live_text.py') --input-svg $rawSvg --text-manifest $manifestPath --output-svg $outputSvg | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'Editable text merge failed.' }

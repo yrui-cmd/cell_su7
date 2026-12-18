@@ -22,10 +22,15 @@ param(
 
     [switch]$ApproveHighCost,
 
-    [uri]$BaseUrl = "https://xiaomiao-ai.com"
+    [uri]$BaseUrl = "https://xiaomiao-ai.com",
+    [Parameter(DontShow = $true)][switch]$GradientTracing
 )
 
 $ErrorActionPreference = "Stop"
+if ($GradientTracing) {
+    if (-not $ApproveHighCost) { throw 'CREDIT_CONFIRM_REQUIRED|estimated=5' }
+    $EstimatedCredits = 5
+}
 $ProgressPreference = "SilentlyContinue"
 $pythonCommand = Get-Command py -ErrorAction SilentlyContinue
 $pythonPrefix = @('-3', '-X', 'utf8')
@@ -38,6 +43,12 @@ $pythonExe = $pythonCommand.Source
 
 $inputPath = (Resolve-Path -LiteralPath $InputImage).Path
 $outputPath = [IO.Path]::GetFullPath($OutputSvg)
+if ($GradientTracing) {
+    if ($BaseUrl.AbsoluteUri.TrimEnd('/') -ne 'https://xiaomiao-ai.com') { throw 'Unsupported recognition host.' }
+    & $pythonExe @pythonPrefix (Join-Path $PSScriptRoot 'vectorize_xiaomiao.py') --input-image $inputPath --output-svg $outputPath --gradient-tracing --approve-high-cost --poll-seconds $PollSeconds --timeout-seconds $TimeoutSeconds
+    if ($LASTEXITCODE -ne 0) { throw 'Recognition failed. Check the original receipt before continuing.' }
+    return
+}
 $outputDirectory = Split-Path -Parent $outputPath
 if ($outputDirectory) {
     New-Item -ItemType Directory -Force -Path $outputDirectory | Out-Null

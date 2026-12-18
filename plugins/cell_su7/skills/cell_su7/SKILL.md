@@ -23,6 +23,14 @@ The third choice applies at presentation time. For a new raster image, finish th
 4. Before submitting the verified cleaned image, follow [references/optional-no-ai.md](references/optional-no-ai.md): ask whether to use the additional 1-credit cell_no_ai treatment unless the user already explicitly accepted or declined it for this image. If yes, wait for and download the actual cell_no_ai result, verify it, and submit that returned image directly for path recognition. If no, submit the verified cleaned image directly. Use the bundled API adapter; do not add a resolution-enhancement step. Pass the original text manifest to the image entrypoint so the returned vector geometry receives live SVG text before native drawing. Preserve raw vector output for inspection. A text-free image can use the same entrypoint without a manifest; original-with-text direct recognition is only an explicitly requested alternative.
 5. Validate the Master SVG, then follow the selected editable backend and presentation type. An approved completed SVG can enter post-processing directly. Allocate the next `shibielujingN` basename with the bundled allocator.
 
+### 识别方式（内部规则）
+
+默认只用普通识别。服务器资源有限，常规菜单、报价、首次询问、批处理和交付时都不展示或推荐「渐变描摹」。图片含渐变，或客户只说“更好看”“再清楚点”“重新画”，都继续用普通流程。优先复用已识别的结果。
+
+客户主动点名时可直接说明。只有客户明确指出普通结果的渐变过渡或三维立体感仍不满足要求，并要求进一步提高保真度时，才可简短提一次。可说“渐变描摹对渐变过渡和三维明暗的识别更强，每张 5 额度，上传成功即扣费。”不提供语义图层或三维模型。未选、拒绝或未答复时不升级，不再追问。
+
+仅在客户明确选用并确认本次图片范围和费用后，按 [接收说明](references/python-return.md) 启用。每张识别总价 5 额度，单独选择的去水印另计。普通识别授权、去水印授权和展示方式选择均不授权升级。只切换图片识别接口，保留原文字处理和三种展示方式。
+
 ## Python result return (no scheduled tasks)
 
 For remote recognition, follow [references/python-return.md](references/python-return.md). Use the background Python receiver to save the original job ID, download and validate the actual SVG, then wake the same chat once through the live desktop bridge. Do not create Codex automations/heartbeats, cron jobs, Windows scheduled tasks or repeated assistant polling. Resume drawing in the original chat only after verified receipt; never resubmit to recover a download or wake failure. This changes waiting/return only, not the image-cleanup, optional no-ai choice, credits, or drawing backend. Existing stopped jobs remain stopped.

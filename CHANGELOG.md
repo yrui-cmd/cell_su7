@@ -1,3 +1,9 @@
+# 0.4.14 — recognition and recovery
+
+- Keep standard recognition as the default across all three presentation types.
+- Require explicit approval and a live balance check for optional higher-cost recognition.
+- Save the request identifier before upload and validate the returned SVG before resuming the original job.
+
 # 0.4.13 — anime drawing presentation
 
 - Add 动漫图画图 as the third presentation type, with a pale draft, progressive inking, regional color, and a hold on the finished vector render.

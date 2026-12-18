@@ -34,15 +34,19 @@ def get_token() -> str:
     return proc.stdout.strip()
 
 
-def request(method: str, url: str, *, token: str | None = None, data: bytes | None = None, content_type: str | None = None):
+def request(method: str, url: str, *, token: str | None = None, data: bytes | None = None, content_type: str | None = None,
+            idempotency_key=None, opener=None):
     headers = {}
     if token:
         headers["Authorization"] = f"Bearer {token}"
     if content_type:
         headers["Content-Type"] = content_type
+    if idempotency_key:
+        headers["Idempotency-Key"] = idempotency_key
     req = urllib.request.Request(url, data=data, headers=headers, method=method)
+    open_request = opener or urllib.request.urlopen
     try:
-        with urllib.request.urlopen(req, timeout=90) as response:
+        with open_request(req, timeout=90) as response:
             return response.status, response.read(), response.headers.get_content_type()
     except urllib.error.HTTPError as exc:
         return exc.code, exc.read(), exc.headers.get_content_type()
@@ -53,6 +57,23 @@ def json_body(body: bytes):
         return json.loads(body.decode("utf-8"))
     except Exception:
         return {"raw": body.decode("utf-8", errors="replace")}
+
+
+def image_form(image: Path):
+    image = image.expanduser().resolve()
+    if image.stat().st_size > 10 * 1024 * 1024:
+        raise ValueError("The image exceeds Xiaomiao's 10 MB limit.")
+    mime = mimetypes.guess_type(image.name)[0]
+    if mime not in ("image/png", "image/jpeg", "image/webp"):
+        raise ValueError("Xiaomiao accepts PNG, JPEG, or WebP files.")
+    filename = image.name.replace('"', '_').replace('\r', '_').replace('\n', '_')
+    boundary = f"cell-ppt-{uuid.uuid4().hex}"
+    prefix = (
+        f"--{boundary}\r\nContent-Disposition: form-data; name=\"image\"; filename=\"{filename}\"\r\n"
+        f"Content-Type: {mime}\r\n\r\n"
+    ).encode()
+    payload = prefix + image.read_bytes() + f"\r\n--{boundary}--\r\n".encode()
+    return payload, f"multipart/form-data; boundary={boundary}"
 
 
 def main() -> int:
@@ -85,24 +106,16 @@ def main() -> int:
         if args.action == "upload":
             if not args.image_path:
                 raise SystemExit("--image-path is required")
-            image = args.image_path.expanduser().resolve()
-            if image.stat().st_size > 10 * 1024 * 1024:
-                raise SystemExit("The image exceeds Xiaomiao's 10 MB limit.")
-            mime = mimetypes.guess_type(image.name)[0]
-            if mime not in ("image/png", "image/jpeg", "image/webp"):
-                raise SystemExit("Xiaomiao accepts PNG, JPEG, or WebP files.")
-            boundary = f"cell-ppt-{uuid.uuid4().hex}"
-            prefix = (
-                f"--{boundary}\r\nContent-Disposition: form-data; name=\"image\"; filename=\"{image.name}\"\r\n"
-                f"Content-Type: {mime}\r\n\r\n"
-            ).encode()
-            payload = prefix + image.read_bytes() + f"\r\n--{boundary}--\r\n".encode()
+            try:
+                payload, content_type = image_form(args.image_path)
+            except ValueError as error:
+                raise SystemExit(str(error)) from error
             status, body, _ = request(
                 "POST",
                 f"{root}/api/images",
                 token=token,
                 data=payload,
-                content_type=f"multipart/form-data; boundary={boundary}",
+                content_type=content_type,
             )
         elif args.action == "status":
             if not args.image_id:

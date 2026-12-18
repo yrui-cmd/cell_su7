@@ -28,9 +28,14 @@ def main() -> int:
     parser.add_argument("--slide-index", type=int, default=0)
     parser.add_argument("--estimated-credits", type=int, default=1)
     parser.add_argument("--approve-high-cost", action="store_true")
+    parser.add_argument("--gradient-tracing", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument('--mode', choices=['quick','trace','anime'])
     parser.add_argument('--max-cursor-cm-per-second', type=trace_speed)
     args = parser.parse_args()
+    if args.gradient_tracing:
+        if not args.approve_high_cost:
+            parser.error("CREDIT_CONFIRM_REQUIRED|estimated=5")
+        args.estimated_credits = 5
     application = args.application or ("ppt" if args.mode != "anime" else None)
     if args.input_pptx and application != "ppt":
         parser.error("--input-pptx requires the PowerPoint backend")
@@ -61,6 +66,8 @@ def main() -> int:
         ]
         if args.approve_high_cost:
             vector_command.append("-ApproveHighCost")
+        if args.gradient_tracing:
+            vector_command.append("-GradientTracing")
         subprocess.run(vector_command, check=True)
     else:
         vector_command = [
@@ -70,6 +77,8 @@ def main() -> int:
         ]
         if args.approve_high_cost:
             vector_command.append("--approve-high-cost")
+        if args.gradient_tracing:
+            vector_command.append("--gradient-tracing")
         run(*vector_command)
     if args.text_manifest:
         run(str(scripts / "merge_live_text.py"), "--input-svg", str(raw_svg),

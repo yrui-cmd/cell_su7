@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""macOS Xiaomiao vectorization wrapper with pre-upload credit gate."""
+"""Xiaomiao vectorization with a pre-upload credit gate."""
 
 from __future__ import annotations
 
 import argparse
 import json
 import math
+import shutil
 import subprocess
 import sys
 import time
@@ -27,15 +28,44 @@ def balance_message(value):
     return "剩余额度：暂不可用"
 
 
+def run_gradient(args):
+    from receive_and_wake import prepare, worker
+
+    if not args.approve_high_cost:
+        raise SystemExit("CREDIT_CONFIRM_REQUIRED|estimated=5|threshold=1")
+    if args.timeout_seconds <= 0 or args.poll_seconds <= 0:
+        raise SystemExit("Polling and timeout must be positive")
+    output = args.output_svg.resolve()
+    if output == args.input_image.resolve():
+        raise SystemExit("Keep the original recognition input")
+    root = output.with_name(output.name + ".recognition")
+    prepare(root, thread_id=None, application=None, image=args.input_image,
+            gradient_tracing=True, approve_high_cost=args.approve_high_cost, foreground=True)
+    job = worker(root, timeout=args.timeout_seconds, interval=max(15, args.poll_seconds),
+                 resume_foreground=True)
+    if job["status"] != "ready":
+        raise SystemExit(f"Recognition {job['status']}. Keep the original job in {root}")
+    temp = root / "export.part.svg"
+    shutil.copyfile(job["output_svg"], temp)
+    temp.replace(output)
+    print(balance_message(job.get("credits_left")), file=sys.stderr)
+    print(json.dumps({"ok": True, "image_id": job["image_id"], "output_svg": str(output),
+                      "credits_left": job.get("credits_left")}, ensure_ascii=False))
+    return 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--input-image", required=True, type=Path)
     parser.add_argument("--output-svg", required=True, type=Path)
     parser.add_argument("--estimated-credits", type=int, default=1)
     parser.add_argument("--approve-high-cost", action="store_true")
+    parser.add_argument("--gradient-tracing", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--poll-seconds", type=int, default=5)
     parser.add_argument("--timeout-seconds", type=int, default=900)
     args = parser.parse_args()
+    if args.gradient_tracing:
+        return run_gradient(args)
     if args.estimated_credits > 1 and not args.approve_high_cost:
         raise SystemExit(f"CREDIT_CONFIRM_REQUIRED|estimated={args.estimated_credits}|threshold=1")
     adapter = Path(__file__).with_name("xiaomiao.py")

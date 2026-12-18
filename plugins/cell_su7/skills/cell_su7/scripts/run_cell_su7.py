@@ -17,6 +17,7 @@ def main():
     parser.add_argument('--application',choices=['ppt','ai'], help='Editable output backend')
     parser.add_argument('--estimated-credits',type=int,default=1)
     parser.add_argument('--approve-high-cost',action='store_true')
+    parser.add_argument('--gradient-tracing',action='store_true',help=argparse.SUPPRESS)
     parser.add_argument('--background',action='store_true',help='Python receives the SVG then wakes the original chat; no scheduler')
     parser.add_argument('--thread-id')
     parser.add_argument('--authorize-wake',action='store_true')
@@ -24,6 +25,12 @@ def main():
                         help='Illustrator quick/trace playback or anime drawing video')
     parser.add_argument('--max-cursor-cm-per-second', type=trace_speed)
     args=parser.parse_args()
+    if args.gradient_tracing:
+        if not args.input_image:
+            parser.error('Gradient recognition requires a raster input')
+        if not args.approve_high_cost:
+            parser.error('CREDIT_CONFIRM_REQUIRED|estimated=5')
+        args.estimated_credits = 5
     if args.application is None and args.mode != 'anime':
         parser.error('--application is required for native drawing')
     try:
@@ -73,6 +80,8 @@ def main():
         if args.application: command+=['--application',args.application]
         if args.text_manifest: command+=['--text-manifest',str(args.text_manifest)]
         if args.approve_high_cost: command+=['--approve-high-cost']
+    if args.gradient_tracing:
+        command.append('-GradientTracing' if command[0] == 'powershell' else '--gradient-tracing')
     if args.mode is not None:
         if args.input_image and platform.system() == 'Windows' and not args.background and args.mode != 'anime':
             command.extend(['-Mode', args.mode.capitalize()])

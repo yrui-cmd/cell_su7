@@ -8,9 +8,14 @@ param(
     [ValidateRange(0, 1000000)][int]$EstimatedCredits = 1,
     [ValidateSet('Quick','Trace','Anime')][string]$Mode = 'Quick',
     [ValidateScript({ $_ -gt 0 -and $_ -le 3.0 })][double]$MaxCursorCmPerSecond = 3.0,
-    [switch]$ApproveHighCost
+    [switch]$ApproveHighCost,
+    [Parameter(DontShow = $true)][switch]$GradientTracing
 )
 $ErrorActionPreference = 'Stop'
+if ($GradientTracing) {
+    if (-not $ApproveHighCost) { throw 'CREDIT_CONFIRM_REQUIRED|estimated=5' }
+    $EstimatedCredits = 5
+}
 if ($Mode -eq 'Anime') {
     if ($PSBoundParameters.ContainsKey('MaxCursorCmPerSecond')) {
         throw 'MaxCursorCmPerSecond requires Trace mode'
@@ -20,6 +25,7 @@ if ($Mode -eq 'Anime') {
     if ($Application) { $animeArgs += @('--application', $Application) }
     if ($TextManifest) { $animeArgs += @('--text-manifest', $TextManifest) }
     if ($ApproveHighCost) { $animeArgs += '--approve-high-cost' }
+    if ($GradientTracing) { $animeArgs += '--gradient-tracing' }
     & py -3 -X utf8 (Join-Path $PSScriptRoot 'run_from_image.py') @animeArgs
     if ($LASTEXITCODE -ne 0) { throw 'Anime drawing workflow failed.' }
     return
@@ -34,6 +40,7 @@ if ($Mode -ne 'Trace' -and $PSBoundParameters.ContainsKey('MaxCursorCmPerSecond'
 $runner = if ($Application -eq 'ppt') { 'run_from_image.ps1' } else { 'run_illustrator_from_image.ps1' }
 $arguments = @{ InputImage = $InputImage; OutputRoot = $OutputRoot; EstimatedCredits = $EstimatedCredits; ApproveHighCost = $ApproveHighCost }
 if ($TextManifest) { $arguments.TextManifest = $TextManifest }
+if ($GradientTracing) { $arguments.GradientTracing = $true }
 if ($Mode -eq 'Trace') {
     $arguments.Mode = $Mode
     $arguments.MaxCursorCmPerSecond = $MaxCursorCmPerSecond
