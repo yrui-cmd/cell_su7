@@ -82,7 +82,10 @@ class AnimePlaybackTests(unittest.TestCase):
                 def run(command, **options):
                     if any(Path(arg).name == vectorizer for arg in command):
                         invoked.append("recognize")
-                        self.assertEqual(Path(command[command.index(input_opt) + 1]), image)
+                        # Windows runners can use an 8.3 alias for the same temporary directory.
+                        submitted = Path(command[command.index(input_opt) + 1])
+                        self.assertTrue(submitted.samefile(image), (submitted, image))
+                        self.assertEqual(submitted.read_bytes(), b"submitted image")
                         Path(command[command.index(svg_opt) + 1]).write_bytes(VECTOR)
                         return subprocess.CompletedProcess(command, 0)
                     script = Path(command[1]).name
