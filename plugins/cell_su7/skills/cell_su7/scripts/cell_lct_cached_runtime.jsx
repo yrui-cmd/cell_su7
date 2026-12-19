@@ -449,6 +449,11 @@
     return {artboard: artboard, scale: scale, origin: origin};
   }
 
+  function cursorKit() {
+    var build = $.evalFile(new File(config.cursorRuntimePath));
+    return build(rgbColor);
+  }
+
   function drawBatch() {
     var payload = readJson(config.batchJsonPath);
     var targetDocument = findDocument(config.targetDocumentName);
@@ -469,52 +474,76 @@
     var skippedCount = 0;
 
     var stop = config.cancelFile ? new File(config.cancelFile) : null;
-    for (var atomIndex = 0; atomIndex < payload.atoms.length; atomIndex += 1) {
-      if (stop && stop.exists) return "PARTIAL|Presentation stopped";
-      var atom = payload.atoms[atomIndex];
-      if (atomIsComplete(batchGroup, atom)) {
-        skippedCount += 1;
-        continue;
-      }
-      var createdItems = [];
-      try {
-        if (atom.kind === "text") {
-          var createdText = createText(atom, batchGroup, targetLayer, viewBox, scale, origin[0], origin[1]);
-          createdText.name = atom.objectName;
-          createdItems.push(createdText);
-        } else {
-          for (var paintIndex = 0; paintIndex < atom.paintParts.length; paintIndex += 1) {
-            var itemName = paintItemName(atom, paintIndex);
-            if (findNamedArtwork(batchGroup, itemName) !== null) continue;
-            var createdItem = createPaint(atom, atom.paintParts[paintIndex], batchGroup, targetLayer, viewBox, scale, origin[0], origin[1]);
-            createdItem.name = itemName;
-            createdItems.push(createdItem);
+    var cursors = null;
+    try {
+      // Only preview still-missing atoms. Commit in source order so a resumed
+      // batch retains its named objects and stacking order.
+      var offset = 0;
+      while (offset < payload.atoms.length) {
+        var upcoming = [], indices = [];
+        while (offset < payload.atoms.length && upcoming.length < 12) {
+          if (stop && stop.exists) return "PARTIAL|Presentation stopped";
+          var candidate = payload.atoms[offset];
+          if (atomIsComplete(batchGroup, candidate)) skippedCount += 1;
+          else { upcoming.push(candidate); indices.push(offset); }
+          offset += 1;
+        }
+        if (!upcoming.length) break;
+        if (config.cursorRuntimePath) {
+          if (cursors === null) {
+            cursors = cursorKit().batch(targetDocument, placement.artboard, function (point) {
+              return mapPoint(point, viewBox, scale, origin[0], origin[1]);
+            }, config.totalAtoms || payload.atoms.length, stop);
+          }
+          if (!cursors.wave(upcoming)) return "PARTIAL|Presentation stopped";
+        }
+        for (var wi = 0; wi < upcoming.length; wi += 1) {
+          if (stop && stop.exists) return "PARTIAL|Presentation stopped";
+          var atom = upcoming[wi], atomIndex = indices[wi];
+          var createdItems = [];
+          try {
+            if (atom.kind === "text") {
+              var createdText = createText(atom, batchGroup, targetLayer, viewBox, scale, origin[0], origin[1]);
+              createdText.name = atom.objectName;
+              createdItems.push(createdText);
+            } else {
+              for (var paintIndex = 0; paintIndex < atom.paintParts.length; paintIndex += 1) {
+                var itemName = paintItemName(atom, paintIndex);
+                if (findNamedArtwork(batchGroup, itemName) !== null) continue;
+                var createdItem = createPaint(atom, atom.paintParts[paintIndex], batchGroup, targetLayer, viewBox, scale, origin[0], origin[1]);
+                createdItem.name = itemName;
+                createdItems.push(createdItem);
+              }
+            }
+            createdCount += 1;
+            if (config.redrawEvery && (createdCount % config.redrawEvery === 0)) app.redraw();
+            // Long Illustrator 2026 sessions can retain native PathPoint proxies
+            // until ExtendScript performs a collection, eventually surfacing a
+            // PARM failure after many otherwise valid atoms. Collect periodically
+            // while preserving the same connection and source-order playback.
+            if ((atomIndex + 1) % 16 === 0) $.gc();
+            if (config.delayMs > 0) $.sleep(config.delayMs);
+          } catch (error) {
+            for (var cleanupIndex = createdItems.length - 1; cleanupIndex >= 0; cleanupIndex -= 1) {
+              try { createdItems[cleanupIndex].remove(); } catch (cleanupError) {}
+            }
+            return [
+              "PARTIAL",
+              "created=" + createdCount,
+              "skipped=" + skippedCount,
+              "total=" + payload.atoms.length,
+              "failed=" + atom.objectName,
+              "message=" + error.message,
+              "line=" + error.line
+            ].join("|");
           }
         }
-        createdCount += 1;
-        if (config.redrawEvery && (createdCount % config.redrawEvery === 0)) app.redraw();
-        // Long Illustrator 2026 sessions can retain native PathPoint proxies
-        // until ExtendScript performs a collection, eventually surfacing a
-        // PARM failure after many otherwise valid atoms. Collect periodically
-        // while preserving the same connection and source-order playback.
-        if ((atomIndex + 1) % 16 === 0) $.gc();
-        if (config.delayMs > 0) $.sleep(config.delayMs);
-      } catch (error) {
-        for (var cleanupIndex = createdItems.length - 1; cleanupIndex >= 0; cleanupIndex -= 1) {
-          try { createdItems[cleanupIndex].remove(); } catch (cleanupError) {}
-        }
-        return [
-          "PARTIAL",
-          "created=" + createdCount,
-          "skipped=" + skippedCount,
-          "total=" + payload.atoms.length,
-          "failed=" + atom.objectName,
-          "message=" + error.message,
-          "line=" + error.line
-        ].join("|");
+        if (cursors && offset < payload.atoms.length) app.redraw();
       }
+    } finally {
+      if (cursors) cursors.close();
     }
-    app.redraw(); // One redraw per batch by default.
+    if (!cursors) app.redraw();
     return [
       "OK",
       "created=" + createdCount,
@@ -570,7 +599,7 @@
     if (config.operation === "trace") {
       var runTrace = $.evalFile(new File(config.traceRuntimePath));
       return runTrace(config, {
-        readJson: readJson, findTargetLayer: findTargetLayer,
+        cursors: cursorKit(), readJson: readJson, findTargetLayer: findTargetLayer,
         ensureRootGroup: ensureRootGroup, findNamedGroup: findNamedGroup, findNamedArtwork: findNamedArtwork,
         paintItemName: paintItemName, targetPlacement: targetPlacement, mapPoint: mapPoint,
         rgbColor: rgbColor, createText: createText, createPaint: createPaint

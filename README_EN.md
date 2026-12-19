@@ -22,14 +22,14 @@ PPT now defaults to fast native OOXML on both OSes, preserving compound holes. I
 
 ## Choose a Windows PowerPoint playback mode
 
-- **Quick tracing (快速描摹)** (`-Mode Drag`, default). Pointers expand drag frames to reveal the graphics.
+- **Quick tracing (快速描摹)** (`-Mode Drag`, default). Colored pointers fan out from the center, follow curved approaches and expand frames or draw straight connectors.
 - **Detailed tracing (细节描摹)** (`-Mode Trace`). Pointers start on the native contours and the visible outline extends at each tip. Each pointer is capped at 3 cm/s in the current display. For a slower pace, pass `-MaxCursorCmPerSecond 2`.
 
-Choose a mode when asking Codex to replay an editable deck, or pass the flag to `run_ppt_path_playback.ps1`. Both modes advance 12 contiguous source-order slices in parallel, reveal editable text character by character, and hide each completed pointer. [Playback guide](plugins/cell_su7/skills/cell_su7/references/powerpoint-workflow.md)
+After initial fitting the canvas stays fixed, including on resume. Short trails and click rings mark pointer motion. Only three lead pointers have labels. Choose a mode when asking Codex to replay an editable deck, or pass the flag to `run_ppt_path_playback.ps1`. Both modes advance 12 contiguous source-order slices in parallel, reveal editable text character by character, and hide each completed pointer. [Playback guide](plugins/cell_su7/skills/cell_su7/references/powerpoint-workflow.md)
 
 ## Illustrator playback
 
-Select Quick tracing for batch construction or Detailed tracing for up to 12 speed-limited contour pointers. Detailed tracing uses a 3 cm/s ceiling per cursor in the current Illustrator view. With an approved SVG, pass `--application ai --mode trace` to the selector. Use `--max-cursor-cm-per-second 2` for a lower limit. Windows Illustrator 2026 has been tested on the desktop. The macOS bridge is tested with mocks. [Illustrator playback guide](plugins/cell_su7/skills/cell_su7/references/illustrator-workflow.md)
+Keep the current zoom and center throughout playback. Select Quick tracing for a preview of up to 12 native objects at a time or Detailed tracing for up to 12 speed-limited contour pointers. Detailed tracing uses a 3 cm/s ceiling per cursor in the current Illustrator view. With an approved SVG, pass `--application ai --mode trace` to the selector. Use `--max-cursor-cm-per-second 2` for a lower limit. The new Illustrator cursor effects have been tested with a mock document. [Illustrator playback guide](plugins/cell_su7/skills/cell_su7/references/illustrator-workflow.md)
 
 ## Third presentation type — 动漫图画图
 

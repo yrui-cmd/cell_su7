@@ -1,3 +1,15 @@
+# 0.4.18 — concise progress updates
+
+- Show one short, numbered action per stage. Keep polling and technical details out of routine chat updates.
+- Resume at the current stage after recognition. Preserve cost confirmations, error handling and delivery checks.
+
+# 0.4.17 — fixed-view multi-cursor playback
+
+- Keep the canvas fixed while PowerPoint and Illustrator draw. Show up to 12 color-coded pointers with fading trails, press rings and three lead labels.
+- Animate PowerPoint drag handles, alignment guides and straight connectors. Stream pointer frames in memory on supported Windows desktops.
+- Start detailed tracing on the contour, preserve the speed ceiling and clear trails between contours. Remove temporary artwork on completion or cancellation.
+- Keep the recognition pipeline and anime presentation mode unchanged.
+
 # 0.4.16 — live drawing after recognition
 
 - Carry the selected presentation and speed through verified result return and text restoration.

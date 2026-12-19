@@ -79,7 +79,7 @@ python plugins/cell_su7/skills/cell_su7/scripts/run_from_image.py --input-image 
 
 | 展示方式 | 画面 | 参数 |
 | --- | --- | --- |
-| **快速描摹**（默认） | 框线随光标展开，再显示对应的原生图形。 | `-Mode Drag` |
+| **快速描摹**（默认） | 彩色光标从中心散开，沿弧线到达落点，拖框展开图形，沿线画出直连线。 | `-Mode Drag` |
 | **细节描摹** | 光标从实际轮廓起点出现，笔尖沿路径移动，经过的线条逐段显出。 | `-Mode Trace` |
 
 细节描摹按当前屏幕尺寸和 PowerPoint 缩放计算距离，每个光标默认最多移动 **3 厘米/秒**。跨路径时光标先隐藏，已描过的线条继续显示。想更慢时可加 `-MaxCursorCmPerSecond 2`，也可以直接说“用细节描摹，每秒最多 2 厘米”。
@@ -90,17 +90,19 @@ python plugins/cell_su7/skills/cell_su7/scripts/run_from_image.py --input-image 
 .\plugins\cell_su7\skills\cell_su7\scripts\run_ppt_path_playback.ps1 -InputPptx .\prepared.pptx -OutputPptx .\replay.pptx -Mode Trace
 ```
 
+播放前适配一次画幅，绘制过程中保持固定视角，切回窗口后也不自动缩放或平移。光标带短拖尾和点击波纹，最多显示 AI 01、AI 02、AI 03 三个标签。
+
 两种方式都把路径按顺序分成 12 个连续段，光标并行推进，文字逐字出现。光标完成分工后自动消失，保存结果包含可编辑图形和文字。还可以用 `-WaitForStart` 确认画面后启动，或用 `-Windowed` 保留普通编辑器布局。详见 [演示流程](plugins/cell_su7/skills/cell_su7/references/powerpoint-workflow.md)。
 
 ### Adobe Illustrator 描摹
 
-Illustrator 可选 **快速描摹** 或 **细节描摹**。快速描摹按批次写入原生对象。细节描摹由最多 12 个光标沿真实轮廓画线，每个光标默认最多移动 **3 厘米/秒**。文字和形状以原生可编辑对象保存到 AI。
+Illustrator 可选 **快速描摹** 或 **细节描摹**。两种模式都保留当前视角。快速描摹用最多 12 个彩色光标展示每批对象的落点和范围，再按原顺序写入原生对象。细节描摹由最多 12 个光标沿真实轮廓画线，每个光标默认最多移动 **3 厘米/秒**。文字和形状以原生可编辑对象保存到 AI。
 
 ```bash
 python plugins/cell_su7/skills/cell_su7/scripts/run_cell_su7.py --input-svg master.svg --output-root output --application ai --mode trace
 ```
 
-想更慢时可加 `--max-cursor-cm-per-second 2`。Windows Illustrator 2026 已实测。macOS 走同一套绘制脚本，桥接已通过模拟测试。 [Illustrator 演示流程](plugins/cell_su7/skills/cell_su7/references/illustrator-workflow.md)
+想更慢时可加 `--max-cursor-cm-per-second 2`。本版的 Illustrator 多光标效果通过了脚本模拟测试，尚未在桌面实测。 [Illustrator 演示流程](plugins/cell_su7/skills/cell_su7/references/illustrator-workflow.md)
 
 ### 第三种展示「动漫图画图」
 

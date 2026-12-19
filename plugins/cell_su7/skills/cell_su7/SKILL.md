@@ -7,6 +7,22 @@ description: Reconstruct images with Xiaomiao as editable PowerPoint or Illustra
 
 `original image -> text manifest + model-cleaned image -> optional confirmed cell_no_ai processing -> path-return SVG -> live text restoration -> PPT / Illustrator`
 
+## 用户可见进度
+
+普通识别、渐变描摹、后台接续及重播都遵守同一规则。正常进度每次只发一句“第 N 步，正在做某事。”只说当前实际动作。每步最多主动报一次。等待、轮询和重试不刷屏。用户主动问进度时，直接按当前步骤回答。
+
+| 步骤 | 对应工作 | 单句示例 |
+| --- | --- | --- |
+| 1 | 准备原图、记录文字、去字与检查、按需去水印 | 第 1 步，正在处理原图。 |
+| 2 | 提交小描并等待识别结果 | 第 2 步，小描正在识别路径。 |
+| 3 | 恢复文字、整理图形、制作可编辑文件 | 第 3 步，正在制作可编辑 PPT。 |
+| 4 | 在所选应用现场绘制，或制作所选视频 | 第 4 步，正在现场绘制。 |
+| 5 | 核对结果、保存交付文件 | 第 5 步，正在检查并保存文件。 |
+
+按实际动作替换示例。已确认渐变描摹并开始处理时可说“第 2 步，小描正在进行渐变描摹。”恢复文字时可说“第 3 步，正在恢复可编辑文字。”制作视频时可说“第 4 步，正在生成视频。”跳过未执行的步骤。后台接续从实际步骤继续，已收到结果不重报第 2 步。演示尚未开始时不得宣称正在演示。
+
+进度中不写技术细节、统计数字、任务号、回执、路径、命令、日志、耗时、预计时间、余额、笑话或下一步计划。不转述工具提示，不提前发送中间文件。必要的选项、费用确认和实际阻塞单独简短说明。用户要求详情时再按需提供。最终交付按下文规定执行。
+
 ## Choose a presentation type
 
 1. **快速描摹 (Quick tracing)**. Use PowerPoint drag preview or Illustrator batch drawing. This is the native default.
@@ -37,7 +53,7 @@ The third choice applies at presentation time. For a new raster image, finish th
 
 **渐变描摹回传后要现场绘制。** 拿到 SVG、生成 PPTX 或导出预览均不能当作演示完成。前台图片入口会自动继续。后台任务回到原聊天后，核对本单回执、原始 SVG 和用户有无叫停，再按[接续流程](references/python-return.md)执行 `ack`。它会恢复可编辑文字、核验 Master SVG，并按已选应用和方式自动演示一次。确认演示结束后再交付，不额外收费。
 
-- 没选展示方式时用快速描摹。已选细节描摹时沿用原限速，每个鼠标最多 3 厘米/秒。Windows PowerPoint 用独立副本全屏前置，12 个鼠标按顺序分段绘制，完成各自任务后消失。Illustrator 在已打开的目标文档里前置绘制。明确选了动漫图画图时按第三种方式生成并播放 MP4。
+- 没选展示方式时用快速描摹。已选细节描摹时沿用原限速，每个鼠标最多 3 厘米/秒。两种多鼠标演示都固定画面，绘制中不跟随鼠标缩放、不平移。Windows PowerPoint 用独立副本全屏前置，12 个鼠标按顺序分段绘制，完成各自任务后消失。Illustrator 在已打开的目标文档里前置绘制。明确选了动漫图画图时按第三种方式生成并播放 MP4。
 - 仅用户明确只要文件时跳过演示。用户叫停时立刻停止。桌面不可用、未取得前台焦点或演示中断时，保留文件并说明尚未演示完成，从原任务继续，不换应用、不重新识别、不重复扣费。
 
 ## Python result return (no scheduled tasks)
@@ -60,20 +76,20 @@ Check that the recognition input preserves the full canvas aspect ratio, layout 
 
 For native Windows PowerPoint playback, prepare the complete editable PPTX first. Run `scripts/run_ppt_path_playback.ps1 -InputPptx <prepared.pptx> -OutputPptx <new-playback.pptx>` to create a unique preview copy. Use `-Mode Drag` for 快速描摹 (first type) or `-Mode Trace` for 细节描摹 (second type). The native default is 快速描摹.
 
-- **快速描摹** (`-Mode Drag`) expands a drag box on frames, pictures and groups before revealing their native content. Text-bearing frames expand before their text appears.
+- **快速描摹** (`-Mode Drag`) starts with a center fan-out and curved approaches. Use alignment guides and handles to expand frames, pictures and groups, and trace straight connectors from their native starts to their ends. Text-bearing frames expand before their text appears.
 - **细节描摹** (`-Mode Trace`) starts each pointer on a native contour and draws the outline at its tip. The full native graphic appears when its contour finishes. Each pointer has a default ceiling of 3 cm/s on the displayed preview. Use `-MaxCursorCmPerSecond` for a lower positive limit, for example `-MaxCursorCmPerSecond 2`. Each pointer hides while transferring between disconnected contours.
 
-Both modes split the original path/object sequence into 12 contiguous segments and advance them together. Pointers and their cues disappear as their segments finish. Text appears character by character with Chinese pinyin hints. Cursors share one temporary overlay, native reveals are batched, and glyph commands are cached. Windows playback requires `python-pptx`, `Pillow`, `pypinyin`, `pywin32`.
+Fit once before playback. Keep the canvas fixed throughout drawing and focus changes. Never follow the pointers with zoom or pan. Use short colored trails, click rings and at most three lead labels (AI 01–03). Clear the trail between disconnected contours. Both modes split the original path/object sequence into 12 contiguous segments and advance them together. Pointers and their cues disappear as their segments finish. Text appears character by character with Chinese pinyin hints. Cursors share one temporary overlay, native reveals are batched, and glyph commands are cached. Windows playback requires `python-pptx`, `Pillow`, `pypinyin`, `pywin32`.
 
 Prepare the full-screen editor and bring the playback window to the foreground before the first drawing frame. The helper maximizes the application and document, hides the ribbon using PowerPoint's `HideRibbon` state, then fits and freezes the slide scale. Keep live reconstruction in the editor view. If Windows denies the initial foreground request, activate this exact preview through the desktop tool; playback waits while unfocused. Read [references/powerpoint-workflow.md](references/powerpoint-workflow.md) for the optional start gate and replay procedure. `-Windowed` skips full-screen preparation when the user requests the current editor layout.
 
-Run playback in a new isolated copy with a unique filename for each replay. Preserve native paths, compound holes, styles and source depth. The drag rectangle, dimension badges, pointers and text clones are temporary preview objects and are removed before saving. Validate the final content and geometry against the prepared deck. Playback pauses when its window loses foreground focus and resumes when it returns; do not repeatedly force it above the user's other work. Describe the result as native object reconstruction playback. Report actual timing; PowerPoint controls redraw. Use `-Mode Visibility` for the previous fastest source-order visibility playback. File-only output remains available when requested or when desktop playback is unavailable.
+Run playback in a new isolated copy with a unique filename for each replay. Preserve native paths, compound holes, styles and source depth. The guides, drag rectangles, labels, pointers and text clones are temporary preview objects and are removed before saving. Validate the final content and geometry against the prepared deck. Playback pauses when its window loses foreground focus and resumes when it returns; do not repeatedly force it above the user's other work. Record measured playback time internally. Give timing details only on request. Use `-Mode Visibility` for the previous fastest source-order visibility playback. File-only output remains available when requested or when desktop playback is unavailable.
 
 macOS PowerPoint uses the editable-file backend.
 
 ## Native Illustrator playback
 
-In Illustrator, 快速描摹 uses native batch drawing. 细节描摹 splits the full source-order path sequence among up to 12 pointers and extends an outline at each cursor tip. Each pointer is capped at 3 cm/s on the current display. Pointers hide during transfers and disappear as their work ends. See [the Illustrator playback and resume workflow](references/illustrator-workflow.md).
+In Illustrator, preserve the existing document zoom and center. 快速描摹 previews each native batch with up to 12 colored pointers at a time before committing the missing objects in source order. 细节描摹 splits the full source-order path sequence among up to 12 pointers and extends an outline at each cursor tip. Each pointer is capped at 3 cm/s on the current display. Pointers hide during transfers and disappear as their work ends. See [the Illustrator playback and resume workflow](references/illustrator-workflow.md).
 
 With an approved SVG, use `run_cell_su7.py --input-svg master.svg --application ai --output-root output --mode trace`. Pass `--max-cursor-cm-per-second` for a lower speed. When continuing an image job, use the Illustrator options recorded in `receive-state.json` to draw from the received SVG.
 
@@ -112,7 +128,7 @@ Preserve all pre-existing artwork and original input files. The image workflow s
 ## Credits and response
 
 Before uploading, determine the expected cost. When it exceeds 1 credit, ask `本张图片预计消耗 N 个额度，是否继续？` once; approved processing and download need no second prompt. Stop new paid requests on quota exhaustion and use the message in [references/workflow.md](references/workflow.md).
-Before reconstruction, show `识别结构。` and a short harmless joke; during drawing, show `正在画图。`. Keep credentials and internal logs private. On success return `完成。`, the selected deliverables and `感谢 cell_skills(抖音)。`.
+Use the numbered progress rule above throughout the task. Keep credentials and internal logs private. On success return `完成。`, the selected deliverables and `感谢 cell_skills(抖音)。`.
 
 ## Completion
 

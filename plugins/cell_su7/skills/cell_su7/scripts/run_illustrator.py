@@ -115,6 +115,7 @@ def main():
             cachePath=str(work/'geometry-cache.json'), traceGeometryPath=str(geometry_path),
             tracePlacementPath=str(work/'trace-placement.json'),
             traceRuntimePath=str(scripts/'cell_lct_trace.jsx'), cancelFile=str(cancel_path),
+            cursorRuntimePath=str(scripts/'cell_lct_cursors.jsx'),
             placement='center', maxWidthFraction=.72, maxHeightFraction=.78,
             maxCursorCmPerSecond=speed,
         ))
@@ -131,6 +132,7 @@ def main():
             payload = work / 'current-batch.json'
             builder.write_json_atomic(payload, {'viewBox':cache['view_box'], 'atoms':[cache['atoms'][i] for i in batch['atom_indices']]})
             config = dict(operation='draw',batchJsonPath=str(payload),targetDocumentName=state['target_document'],
+                          cursorRuntimePath=str(scripts/'cell_lct_cursors.jsx'),totalAtoms=len(cache['atoms']),
                           targetLayerName=state['target_layer'],rootGroupName=state['root_group_name'],batchGroupName=batch['group_name'],
                           placement='center',maxWidthFraction=.72,maxHeightFraction=.78,delayMs=0)
             if args.stop_file:

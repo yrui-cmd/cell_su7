@@ -36,6 +36,12 @@ class ReceiverTests(unittest.TestCase):
         self.assertTrue(r.wake(self.root,state,lambda t:Bridge()))
         self.assertTrue(r.wake(self.root,r.read(self.root),lambda t:Bridge()))
         self.assertEqual(len(sends),1)
+        prompt = sends[0][1]
+        self.assertIn('第 N 步，正在做某事。', prompt)
+        self.assertIn('每步最多主动报一次', prompt)
+        self.assertIn('不复述内部回执', prompt)
+        self.assertIn('receive_and_wake.py ack', prompt)
+        self.assertIn(state['nonce'], prompt)
         self.assertEqual(state['credits_left'],7)
     def test_corrupt_result_never_marks_ready(self):
         state=self.prepare()

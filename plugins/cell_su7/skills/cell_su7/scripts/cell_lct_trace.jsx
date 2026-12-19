@@ -1,12 +1,6 @@
 (function (config, runtime) {
   var FRAME_MS = 50;
-  var WORKER_COUNT = 12;
-  var COLORS = [
-    [34, 168, 209], [128, 99, 220], [219, 83, 125], [40, 183, 135],
-    [223, 163, 38], [200, 76, 157], [38, 189, 206], [100, 99, 220],
-    [232, 135, 56], [131, 186, 48], [175, 97, 206], [27, 184, 173]
-  ];
-  var ARROW = [[0, 0], [0, 16], [4, 12], [7.5, 20], [11, 18], [8, 11], [15, 11]];
+  var WORKER_COUNT = runtime.cursors.count;
 
   var speed = config.maxCursorCmPerSecond;
   if (!(speed > 0 && speed <= 3)) throw new Error("TRACE_SPEED_OUT_OF_RANGE");
@@ -23,11 +17,7 @@
   var view = document.activeView;
   var viewBounds = view.bounds;
   var board = placement.artboard;
-  view.centerPoint = [(board[0] + board[2]) / 2, (board[1] + board[3]) / 2];
-  view.zoom *= Math.min((viewBounds[2] - viewBounds[0]) / ((board[2] - board[0]) * 1.08),
-                        (viewBounds[1] - viewBounds[3]) / ((board[1] - board[3]) * 1.08));
-  app.redraw();
-  viewBounds = view.bounds;
+  // Preserve the existing document zoom and center throughout playback.
   // The visible art pane fits inside this calibrated window or display extent.
   // Using the larger ratio makes the per-cursor physical limit conservative.
   var mmPerPoint = Math.max(trace.display.widthMm / (viewBounds[2] - viewBounds[0]),
@@ -55,7 +45,7 @@
           artboard.artboardRect.join(",") !== saved.artboard.join(",")) {
         throw new Error("TRACE_ORIGINAL_ARTBOARD_CHANGED");
       }
-      document.artboards.setActiveArtboardIndex(saved.index);
+      // Placement is absolute. A resume must not switch the visible artboard.
       return saved;
     }
     var current = runtime.targetPlacement(document, cache.view_box);
@@ -159,47 +149,21 @@
     if (created % 16 === 0) $.gc();
   }
 
-  function setupCursor(layer, index) {
-    var marker = layer.groupItems.add();
-    var arrow = layer.pathItems.add();
-    var startingShape = [];
-    for (var i = 0; i < ARROW.length; i += 1) {
-      startingShape.push([board[0] + ARROW[i][0] * cursorScale, board[1] - ARROW[i][1] * cursorScale]);
-    }
-    arrow.setEntirePath(startingShape);
-    arrow.closed = true;
-    arrow.filled = true;
-    arrow.fillColor = runtime.rgbColor(COLORS[index]);
-    arrow.stroked = true;
-    arrow.strokeColor = runtime.rgbColor([255, 255, 255]);
-    arrow.strokeWidth = 0.85 * cursorScale;
-    arrow.move(marker, ElementPlacement.PLACEATEND);
-    var label = layer.textFrames.pointText([0, 0]);
-    label.contents = "DRAW " + (index + 1 < 10 ? "0" : "") + (index + 1);
-    label.textRange.characterAttributes.size = 10.5 * cursorScale;
-    label.textRange.characterAttributes.fillColor = runtime.rgbColor(COLORS[index]);
-    label.move(marker, ElementPlacement.PLACEATEND);
-    marker.hidden = true;
-    return {marker: marker, arrow: arrow, label: label, color: COLORS[index],
+  function setupCursor(layer, index, rank) {
+    var ui = runtime.cursors.marker(layer, rank, cursorScale * .76, board, false);
+    return {marker: ui.group, ui: ui, color: ui.color,
             next: Math.floor(entries.length * index / WORKER_COUNT),
             end: Math.floor(entries.length * (index + 1) / WORKER_COUNT),
             entry: null, point: null, lastTip: null, done: false};
   }
 
   function hide(worker) {
-    worker.marker.hidden = true;
+    worker.ui.hide();
     worker.point = null;
   }
 
-  function cursorAt(worker, point) {
-    var vertices = [];
-    for (var i = 0; i < ARROW.length; i += 1) {
-      vertices.push([point[0] + ARROW[i][0] * cursorScale, point[1] - ARROW[i][1] * cursorScale]);
-    }
-    worker.arrow.setEntirePath(vertices);
-    worker.arrow.closed = true;
-    worker.label.position = [point[0] + 14 * cursorScale, point[1] - 13 * cursorScale];
-    worker.marker.hidden = false;
+  function cursorAt(worker, point, vertices) {
+    worker.ui.move(point, worker.point === null, null, vertices);
     worker.point = point;
   }
 
@@ -220,6 +184,7 @@
     var outline = worker.entry.outlines[worker.part];
     var offsets = outline.distances;
     var total = offsets[offsets.length - 1];
+    var previousIndex = worker.pointIndex;
     worker.distance = Math.min(total, worker.distance + strokeStep);
     while (worker.pointIndex + 1 < offsets.length && offsets[worker.pointIndex + 1] <= worker.distance) {
       worker.pointIndex += 1;
@@ -244,7 +209,7 @@
     } else {
       worker.stroke.setEntirePath(points);
     }
-    cursorAt(worker, points[points.length - 1]);
+    cursorAt(worker, points[points.length - 1], points.slice(previousIndex + 1));
     if (worker.distance >= total) worker.phase = "complete-piece";
   }
 
@@ -296,6 +261,7 @@
     }
     var atom = worker.entry.atom;
     if (atom.kind === "text") {
+      cursorAt(worker, worker.startPoint);
       var full = atom.text.contents;
       worker.characters = nextCharacter(full, worker.characters);
       if (worker.characters === nextCharacter(full, 0)) {
@@ -318,7 +284,7 @@
     var workers = [];
     for (var i = 0; i < WORKER_COUNT; i += 1) {
       if (Math.floor(entries.length * (i + 1) / WORKER_COUNT) > Math.floor(entries.length * i / WORKER_COUNT)) {
-        workers.push(setupCursor(preview, i));
+        workers.push(setupCursor(preview, i, workers.length));
       }
     }
     var clock = traceClock();

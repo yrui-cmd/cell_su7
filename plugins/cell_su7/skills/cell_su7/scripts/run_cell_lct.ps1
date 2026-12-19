@@ -359,6 +359,7 @@ try {
             traceGeometryPath = $traceGeometryPath
             tracePlacementPath = Join-Path $workPath 'trace-placement.json'
             traceRuntimePath = Join-Path $PSScriptRoot 'cell_lct_trace.jsx'
+            cursorRuntimePath = Join-Path $PSScriptRoot 'cell_lct_cursors.jsx'
             cancelFile = $stopPath
             maxCursorCmPerSecond = $MaxCursorCmPerSecond
             placement = $Placement
@@ -404,6 +405,8 @@ try {
 
             $configuration = [ordered]@{
                 operation = 'draw'
+                cursorRuntimePath = Join-Path $PSScriptRoot 'cell_lct_cursors.jsx'
+                totalAtoms = @($cache.atoms).Count
                 batchJsonPath = ($batchPayloadPath -replace '\\', '/')
                 targetDocumentName = $targetDocumentName
                 rootGroupName = [string]$state.root_group_name
@@ -473,7 +476,7 @@ try {
         throw 'QA_FAILED|The expected AI or final PNG file is missing.'
     }
     $resumeStatus = if ($continued) { 'continued' } else { 'fresh' }
-    $viewStatus = if ($Mode -eq 'Trace') { 'view=fit-artboard' } else { 'illustrator_window_untouched=true' }
+    $viewStatus = 'illustrator_window_untouched=true|view=fixed'
     Write-Output "CELL_LCT_COMPLETE|cache=$cachePath|ai=$OutputAi|png=$OutputPng|batches=$completedCount/$($state.batches.Count)|mode=$resumeStatus|$viewStatus"
 } finally {
     if (Test-Path -LiteralPath $batchPayloadPath) {

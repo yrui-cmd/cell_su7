@@ -6,7 +6,7 @@ Windows native reconstruction playback additionally requires `pypinyin` and `pyw
 |---|---|---|
 | Windows PowerPoint | Native OOXML file generation; optional simple-path COM | Complex 2,614-object sample opened and visually checked in PowerPoint; white compound holes preserved |
 | macOS PowerPoint | Same native OOXML file generation; open saved PPTX | Shared file/structure tests; actual Mac PowerPoint not tested here |
-| Windows Illustrator | Native COM, selectable batch drawing and speed-limited tracing | Illustrator 2026 desktop verified with 12 pointers, native compound paths and editable text |
+| Windows Illustrator | Native COM, selectable batch drawing and speed-limited tracing | Native compound paths and editable text verified in Illustrator 2026. New fixed-view cursor effects tested with a mock document |
 | macOS Illustrator | `osascript` Apple Events with the shared Illustrator runtime | Batch and tracing routes covered by bridge mocks. Mac desktop validation remains pending |
 
 ## Commands

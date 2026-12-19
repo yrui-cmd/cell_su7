@@ -82,6 +82,7 @@ class IllustratorTracingTests(unittest.TestCase):
                 if operation == "trace":
                     self.assertEqual(config["maxCursorCmPerSecond"], 2.0)
                     self.assertTrue(config["traceRuntimePath"].endswith("cell_lct_trace.jsx"))
+                    self.assertTrue(config["cursorRuntimePath"].endswith("cell_lct_cursors.jsx"))
                     geometry = json.loads(Path(config["traceGeometryPath"]).read_text(encoding="utf-8"))
                     self.assertEqual(len(geometry["contours"][0]), 2)
                     self.assertEqual(geometry["contours"][1], [])
